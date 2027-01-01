@@ -67,7 +67,12 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--qa", action="store_true", help="keep registry entries and shortcuts in a folder")
     parser.add_argument("--sign", help='signing command, with "%%1" where the file name goes')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--export-uninstaller", type=Path, help="save the NSIS uninstaller for remote signing")
+    mode.add_argument("--embed-uninstaller", type=Path, help="embed the verified uninstaller before remote signing")
     args = parser.parse_args()
+    if (args.export_uninstaller or args.embed_uninstaller) and (args.qa or args.sign):
+        parser.error("Remote signing requires an ordinary release build without a local signer.")
     if args.sign and "%1" not in args.sign:
         raise SystemExit("The signing command needs %1 where the file name goes.")
     version = json.loads((HERE.parent / "tauri.conf.json").read_text(encoding="utf-8"))["version"]
@@ -116,6 +121,10 @@ def main():
             defines["QA"] = 1
         if args.sign:
             defines["SIGN"] = args.sign
+        if args.export_uninstaller:
+            defines["EXPORT_UNINSTALLER"] = args.export_uninstaller.resolve()
+        if args.embed_uninstaller:
+            defines["EMBED_UNINSTALLER"] = args.embed_uninstaller.resolve(strict=True)
         command = [makensis(), "-V2", "-WX", "-NOCD", "-INPUTCHARSET", "UTF8"]
         command += [f"-D{key}={value}" for key, value in defines.items()]
         # The include comes first, so the script can use the two lists in it.

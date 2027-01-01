@@ -5,6 +5,12 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Request production signatures for both desktop tools
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +20,9 @@ jobs:
     name: Build and test Momentsnip Desktop with Tiltup
     runs-on: windows-2025
     timeout-minutes: 45
+    outputs:
+      preview-id: ${{ steps.preview.outputs.artifact-id }}
+      uninstaller-id: ${{ steps.uninstaller.outputs.artifact-id }}
     env:
       MS_REQUIRE_TOOLS: '1'
       CARGO_TERM_COLOR: never
@@ -60,19 +69,125 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $zips = @(Get-ChildItem desktop/dist/*/Momentsnip-Desktop-Tiltup-preview.zip -File)
           if ($zips.Count -ne 1) { throw 'Expected one portable ZIP' }
-          python -I desktop/installer/build.py $zips[0].FullName out
+          python -I desktop/installer/build.py $zips[0].FullName out --export-uninstaller uninstall.exe
           if ($LASTEXITCODE) { throw 'Installer build failed' }
           Copy-Item -LiteralPath $zips[0].FullName -Destination out
           $files = @(Get-ChildItem out/*.exe,out/*.zip -File | Sort-Object Name)
           if ($files.Count -ne 2) { throw 'Missing release files' }
           $files | ForEach-Object { (Get-FileHash $_).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content out/SHA256SUMS.txt -Encoding ascii
           Get-Content out/SHA256SUMS.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Test signing boundaries without a certificate
+        run: python -I signing/test_package.py
+      - id: uninstaller
+        if: github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' && vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-uninstaller-${{ github.run_attempt }}
+          path: uninstall.exe
+          if-no-files-found: error
+          retention-days: 1
+      - id: preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-x64-${{ github.sha }}
           path: |
             out/*.exe
             out/*.zip
             out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  sign:
+    name: Sign Windows downloads
+    needs: windows
+    if: >-
+      github.repository == 'Aron-Chu/momentsnip-desktop' &&
+      github.event_name == 'workflow_dispatch' && inputs.sign &&
+      github.ref == 'refs/heads/main' && vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-2025
+    environment: signpath
+    timeout-minutes: 135
+    permissions:
+      contents: read
+      actions: read
+    concurrency:
+      group: signpath-production
+      cancel-in-progress: false
+    env:
+      SIGNPATH_CERT_SHA256: ${{ vars.SIGNPATH_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check signing configuration and installer compiler
+        env:
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          PARTS: ${{ vars.SIGNPATH_PARTS_SLUG }}
+          INSTALLER: ${{ vars.SIGNPATH_INSTALLER_SLUG }}
+        run: |
+          if (!$env:ORG -or !$env:PROJECT -or !$env:POLICY -or !$env:PARTS -or !$env:INSTALLER -or
+              $env:PARTS -eq $env:INSTALLER -or $env:SIGNPATH_CERT_SHA256 -notmatch '^[0-9A-Fa-f]{64}$') {
+            throw 'Configure the signpath environment before requesting signatures'
+          }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (!(Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
+          if (!(Test-Path "$nsis\makensis.exe")) { throw 'Missing NSIS compiler' }
+          "NSIS_HOME=$nsis" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.windows.outputs.preview-id }},${{ needs.windows.outputs.uninstaller-id }}
+          merge-multiple: true
+          path: preview
+      - name: Select only the three owned programs and NSIS uninstaller
+        run: python -I signing/package.py prepare
+      - id: parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-parts-${{ github.run_attempt }}
+          path: parts/*.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request signatures for programs and uninstaller
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_PARTS_SLUG }}
+          github-artifact-id: ${{ steps.parts.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-parts
+      - name: Verify signatures and assemble the portable ZIP and installer
+        run: python -I signing/package.py assemble
+      - id: installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signpath-installer-${{ github.run_attempt }}
+          path: installer/setup.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request the final installer signature
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_SLUG }}
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-installer
+      - name: Verify final files and generate new checksums
+        run: python -I signing/package.py finish
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-windows-x64-${{ github.sha }}-${{ github.run_attempt }}
+          path: verified/
           if-no-files-found: error
           retention-days: 14

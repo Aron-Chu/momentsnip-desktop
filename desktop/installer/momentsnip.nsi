@@ -86,6 +86,10 @@ VIAddVersionKey LegalCopyright "See the licences in the Notices folder"
 !ifdef SIGN
   !uninstfinalize '${SIGN}' = 0
   !finalize '${SIGN}' = 0
+!else ifdef EXPORT_UNINSTALLER
+  !uninstfinalize 'cmd.exe /D /C copy /B /Y "%1" "${EXPORT_UNINSTALLER}"' = 0
+!else ifdef EMBED_UNINSTALLER
+  !uninstfinalize 'cmd.exe /D /C copy /B /Y "${EMBED_UNINSTALLER}" "%1"' = 0
 !endif
 
 Var Local
@@ -101,7 +105,7 @@ Var DropData
 !define MUI_WELCOMEFINISHPAGE_BITMAP "${ART}"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${ART}"
 
-!ifdef SIGN
+!ifdef SIGN | EMBED_UNINSTALLER
   !define TRUST ""
 !else
   !define TRUST "$\r$\n$\r$\nThis preview is unsigned. Only carry on if you got it from someone you trust."

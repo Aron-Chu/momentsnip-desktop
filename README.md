@@ -14,7 +14,7 @@ Use a copy of a clip you can share or edit. Trimming needs FFmpeg. Setup can dow
 
 This alpha is **unsigned**. Windows may show an unknown publisher warning. Leave Windows security enabled. If Windows blocks the file, stop. Compare the SHA-256 of the download with the release checksums using `Get-FileHash` in PowerShell. Checksums help detect changed downloads but do not authenticate the publisher.
 
-We intend to apply to SignPath Foundation. No signing certificate or approval is claimed. Release builds should come from reviewed source, with the binaries, installer and uninstaller checked before publication.
+We applied to SignPath Foundation for both tools. Approval is pending. See the [signing workflow and verification steps](signing/README.md). Release builds should come from reviewed source, with the binaries, installer and uninstaller checked before publication.
 
 ## Privacy
 

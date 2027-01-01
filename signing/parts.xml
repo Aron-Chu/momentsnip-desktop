@@ -1,0 +1,8 @@
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="momentsnip-desktop.exe"><authenticode-sign/></pe-file>
+    <pe-file path="momentsnip-curl.exe"><authenticode-sign/></pe-file>
+    <pe-file path="momentsnip-mcp.exe"><authenticode-sign/></pe-file>
+    <pe-file path="uninstall.exe"><authenticode-sign/></pe-file>
+  </zip-file>
+</artifact-configuration>
