@@ -7,10 +7,16 @@ export function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
 }
 
+/** A CSS time in ms. The built styles shorten 280ms to .28s, so the unit counts. */
+export function cssMs(value: string): number {
+  const time = Number.parseFloat(value);
+  return /[\d.]\s*s\s*$/i.test(value) ? time * 1000 : time;
+}
+
 /** A step of the motion scale in ms, read from tokens.css, e.g. motionMs('--rf-motion-slow', 220). */
 export function motionMs(token: string, fallback: number): number {
   if (typeof document === 'undefined') return fallback;
-  const ms = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token));
+  const ms = cssMs(getComputedStyle(document.documentElement).getPropertyValue(token));
   return Number.isFinite(ms) && ms > 0 ? ms : fallback;
 }
 

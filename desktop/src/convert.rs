@@ -22,11 +22,13 @@ use tauri::{
 struct Job {
     input: PathBuf,
     original: PathBuf,
+    // Where the next part goes without asking, when that is what was pressed.
+    next: Option<PathBuf>,
     cancel: Arc<AtomicBool>,
 }
 
 /// Claim the one save slot.
-fn begin(state: &Shared) -> Result<Job, String> {
+fn begin(state: &Shared, beside: Option<bool>) -> Result<Job, String> {
     let mut session = lock(state);
     if session.picking || session.cancel.is_some() {
         return Err("Wait for the current save to finish, or cancel it.".into());
@@ -35,9 +37,14 @@ fn begin(state: &Shared) -> Result<Job, String> {
     let original = session.original.clone().ok_or("Open a video first.")?;
     let cancel = Arc::new(AtomicBool::new(false));
     session.cancel = Some(cancel.clone());
+    let next = beside
+        .unwrap_or(false)
+        .then(|| session.last_part.clone())
+        .flatten();
     Ok(Job {
         input,
         original,
+        next,
         cancel,
     })
 }
@@ -48,7 +55,8 @@ fn finish(state: &Shared, result: Result<Saved, String>) -> Result<Option<Source
     let mut session = lock(state);
     session.cancel = None;
     Ok(result?.map(|(path, info, file)| {
-        session.last_export = shelf::Export::new(&path, &info, &file);
+        session.last_export = shelf::Export::new(&path, &info, &file, session.site);
+        session.last_part = Some(path.clone());
         session.exported = Some(path);
         info
     }))
@@ -56,18 +64,31 @@ fn finish(state: &Shared, result: Result<Saved, String>) -> Result<Option<Source
 
 fn ask(
     window: &WebviewWindow,
-    original: &Path,
+    job: &Job,
     title: &str,
     kind: (&str, &[&str]),
     ending: &str,
 ) -> Result<Option<PathBuf>, String> {
+    if let Some(path) = job
+        .next
+        .as_deref()
+        .and_then(|last| crate::next_part(last, kind.1[0]))
+    {
+        return Ok(Some(path));
+    }
+    let original: &Path = &job.original;
     let stem = original.file_stem().unwrap_or_default().to_string_lossy();
+    let folder = original.parent().ok_or("Choose a different folder.")?;
     let Some(mut path) = FileDialog::new()
         .set_parent(window)
         .set_title(title)
         .add_filter(kind.0, kind.1)
-        .set_directory(original.parent().ok_or("Choose a different folder.")?)
-        .set_file_name(format!("{stem}-{ending}.{}", kind.1[0]))
+        .set_directory(folder)
+        .set_file_name(crate::free_name(
+            folder,
+            &format!("{stem}-{ending}"),
+            kind.1[0],
+        ))
         .save_file()
     else {
         return Ok(None);
@@ -95,14 +116,15 @@ pub async fn save_gif(
     start: u64,
     end: u64,
     look: Look,
+    beside: Option<bool>,
     updates: Channel<f32>,
 ) -> Result<Option<Source>, String> {
     main_only(&window)?;
-    let job = begin(&state)?;
+    let job = begin(&state, beside)?;
     let shared = state.inner().clone();
     let result = worker(move || {
         let kind = ("GIF animation", &["gif"][..]);
-        let Some(path) = ask(&window, &job.original, "Save looping GIF", kind, "clip")? else {
+        let Some(path) = ask(&window, &job, "Save looping GIF", kind, "clip")? else {
             return Ok(None);
         };
         lock(&shared).forget_receipt();
@@ -128,7 +150,7 @@ pub async fn preview_gif(
     updates: Channel<f32>,
 ) -> Result<Response, String> {
     main_only(&window)?;
-    let job = begin(&state)?;
+    let job = begin(&state, None)?;
     let result = worker(move || {
         engine::gif::preview(&job.input, start, end, look, &job.cancel, |part| {
             let _ = updates.send(part);
@@ -147,15 +169,16 @@ pub async fn save_sound(
     start: u64,
     end: u64,
     kind: Sound,
+    beside: Option<bool>,
     updates: Channel<f32>,
 ) -> Result<Option<Source>, String> {
     main_only(&window)?;
-    let job = begin(&state)?;
+    let job = begin(&state, beside)?;
     let shared = state.inner().clone();
     let result = worker(move || {
         let (name, ending) = kind.name();
         let filter = (name, &[ending][..]);
-        let Some(path) = ask(&window, &job.original, "Save sound as", filter, "sound")? else {
+        let Some(path) = ask(&window, &job, "Save sound as", filter, "sound")? else {
             return Ok(None);
         };
         lock(&shared).forget_receipt();
@@ -176,13 +199,14 @@ pub async fn save_picture(
     state: State<'_, Shared>,
     at: u64,
     kind: Picture,
+    beside: Option<bool>,
 ) -> Result<Option<Source>, String> {
     main_only(&window)?;
-    let job = begin(&state)?;
+    let job = begin(&state, beside)?;
     let shared = state.inner().clone();
     let result = worker(move || {
         let title = "Save picture as";
-        let Some(path) = ask(&window, &job.original, title, kind.name(), &clock(at))? else {
+        let Some(path) = ask(&window, &job, title, kind.name(), &clock(at))? else {
             return Ok(None);
         };
         if job.cancel.load(Ordering::Acquire) {
@@ -229,15 +253,16 @@ pub async fn play_source(
     let flag = stop.clone();
     let made = worker(move || {
         let fail = |_| "Couldn’t open that file. Check that it still exists, then open it again.";
-        let (stage, file, from, to) = if media.plays {
+        let (stage, file, media, from, to) = if media.plays {
             let file = File::open(&path).map_err(fail)?;
-            (None, file, 0, media.duration_ms)
+            let kind = engine::media_type(&path);
+            (None, file, kind, 0, media.duration_ms)
         } else {
             let (stage, file, to) = engine::playing_copy(&path, from, to, &media, &flag)?;
-            (Some(stage), file, from, to)
+            (Some(stage), file, "video/mp4", from, to)
         };
         let size = file.metadata().map_err(fail)?.len();
-        Ok((stage, file, size, from, to))
+        Ok((stage, file, size, media, from, to))
     })
     .await;
     let mut session = lock(&state);
@@ -249,8 +274,8 @@ pub async fn play_source(
     {
         return Err("Cancelled".into());
     }
-    let (stage, file, size, from, to) = made?;
-    let key = shelf.source.start(file, size, "video/mp4")?;
+    let (stage, file, size, media, from, to) = made?;
+    let key = shelf.source.start(file, size, media)?;
     session.part = stage;
     Ok(Part { key, from, to })
 }

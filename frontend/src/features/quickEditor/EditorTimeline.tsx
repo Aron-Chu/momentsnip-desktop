@@ -1,11 +1,13 @@
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { WorkspaceIcon } from '../../components/workspace/WorkspaceIcon';
 import {
   clamp,
   getSortedFreezeEffects,
   isHookSegment,
   followFreezes,
+  moveItemTo,
   moveSegment,
   retimeSegments,
   outputTimeToSourceTime,
@@ -13,6 +15,7 @@ import {
   setSegmentMuted,
   setSegmentSpeed,
   shiftTimelineItem,
+  shownItemStart,
   snapTime,
   sourceRangeToOutputRanges,
   sourceTimeToOutputTimes,
@@ -80,10 +83,6 @@ export type PickedRef = TimelineItemRef | { kind: 'clip'; id: string };
 
 export type StudioTimeline = {
   sourceUrl: string | null;
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
   /** What the side panel is showing, if it is something on the timeline. */
   picked: PickedRef | null;
   onPick: (ref: PickedRef) => void;
@@ -107,7 +106,7 @@ const ROWS: ReadonlyArray<[TimelineRow, string, string]> = [
   ['audio', 'Sound', 'open sound'],
 ];
 const AUDIO_H = 52;
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const ZOOM_MAX = 8;
 const TICK_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120];
 const TICK_MIN_PX = 64;
@@ -115,7 +114,7 @@ const SNAP_PX = 8;
 const DRAG_SLOP_PX = 3;
 const MIN_ITEM_PX = 10;
 
-function speedLabel(speed: number): string {
+export function speedLabel(speed: number): string {
   return `${Number(speed.toFixed(2))}x`;
 }
 
@@ -127,6 +126,8 @@ function formatTick(t: number, step: number): string {
   if (step < 1) return formatClock(t);
   return `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
 }
+
+const widthOf = (px: number): number => Math.max(160, Math.round(px));
 
 /**
  * Follows one pointer from `e` until it lifts. `start` runs once the pointer
@@ -325,12 +326,16 @@ function EditorTimeline({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      setViewWidth(Math.max(160, Math.round(entry.contentRect.width)));
-    });
+    const observer = new ResizeObserver(([entry]) => setViewWidth(widthOf(entry.contentRect.width)));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  /** Before a press counts, the timeline is drawn at the width it has now: on a busy page the news of a new width comes late. */
+  const settleWidth = () => {
+    const now = widthOf(scrollRef.current?.clientWidth ?? 0);
+    if (scrollRef.current && now !== viewWidth) flushSync(() => setViewWidth(now));
+  };
 
   // Ctrl or Cmd + wheel zooms about the pointer. React's wheel handler is passive.
   useEffect(() => {
@@ -498,16 +503,10 @@ function EditorTimeline({
 
   // ---------- Captions, effects, stickers and sounds: drag to move ----------
 
-  /** Where an item shows: a freeze where playback puts it, anything else at its own start. */
-  const shownStart = (s: QuickEditorState, ref: TimelineItemRef): number | null =>
-    (ref.kind === 'effect'
-      ? getSortedFreezeEffects(s.effects, s.segments).find((f) => f.effect.id === ref.id)?.outputStart
-      : undefined) ?? timelineItemStart(s, ref);
-
   // A drag or nudge moves an item from where it shows, so a freeze lands where it is dropped.
   const onItemPointerDown = (e: ReactPointerEvent, ref: TimelineItemRef) => {
     const s0 = stateRef.current;
-    const start0 = shownStart(s0, ref);
+    const start0 = shownItemStart(s0, ref);
     if (start0 === null) return;
     const pps0 = ppsRef.current;
     const targets = snapTargets(s0);
@@ -544,11 +543,7 @@ function EditorTimeline({
     if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
     e.preventDefault();
     const step = (e.shiftKey ? 1 : 0.1) * (e.key === 'ArrowLeft' ? -1 : 1);
-    commit((prev) => {
-      const shown = shownStart(prev, ref);
-      const cur = timelineItemStart(prev, ref);
-      return shown === null || cur === null ? prev : followFreezes(prev, shiftTimelineItem(prev, ref, shown + step - cur));
-    });
+    commit((prev) => moveItemTo(prev, ref, Math.max(0, (shownItemStart(prev, ref) ?? 0) + step)));
   };
 
   const renderItem = (ref: TimelineItemRef, start: number, end: number, label: string) => (
@@ -596,9 +591,8 @@ function EditorTimeline({
   return (
     <section className="qe-timeline" aria-label="Timeline">
       {studio ? <StudioBar
-        studio={studio} playhead={playhead} total={totalDur} source={sourceDuration} isPlaying={isPlaying}
-        canSplit={segments.length > 0} canRemove={segments.length > 1 || Boolean(studio.picked && studio.picked.kind !== 'clip')}
-        onTogglePlay={onTogglePlay} onSplit={onSplit} onRemove={onDelete}
+        playhead={playhead} total={totalDur} source={sourceDuration} isPlaying={isPlaying}
+        onTogglePlay={onTogglePlay}
         onStep={(by) => onSeek(clamp(playhead.get() + by * frameStep, 0, totalDur))}
         snapOn={snapOn} onSnap={() => setSnapOn((on) => !on)} zoom={zoom} onZoom={setZoomAtPlayhead}
       /> : <div className="qe-transport">
@@ -721,7 +715,7 @@ function EditorTimeline({
           <span className="qe-lanes__head" data-lane="audio">Audio</span>
         </div>}
 
-        <div className="qe-lanes__scroll" ref={scrollRef}>
+        <div className="qe-lanes__scroll" ref={scrollRef} onPointerDownCapture={settleWidth}>
           <div className="qe-lanes__content" ref={contentRef} style={{ width: contentWidth }}>
             <div
               ref={rulerRef}
@@ -755,7 +749,7 @@ function EditorTimeline({
                 const hook = isHookSegment(seg);
                 const outDur = span.end - span.start;
                 // The Studio marks what Remove would take: a clip only while nothing else is picked.
-                const on = studio?.picked ? studio.picked.id === seg.id : seg.id === selectedSeg?.id && (!studio || segments.length > 1);
+                const on = studio ? studio.picked?.id === seg.id : seg.id === selectedSeg?.id;
                 const transition = seg.transitionIn && idx > 0 ? TRANSITIONS.find((x) => x.id === seg.transitionIn) : null;
                 // The label sits on footage that stays, never half behind a quiet gap.
                 const spot = studio && gaps.length ? labelSpot(span.start, span.end, silencePieces, pps, 84) : 0;
@@ -1069,36 +1063,25 @@ function TypeCaption({ onType }: { onType: (text: string) => void }) {
 }
 
 type BarProps = {
-  studio: StudioTimeline;
   playhead: PlayheadStore;
   total: number;
   source: number;
   isPlaying: boolean;
-  canSplit: boolean;
-  canRemove: boolean;
   onTogglePlay: () => void;
   onStep: (frames: number) => void;
-  onSplit: () => void;
-  onRemove: () => void;
   snapOn: boolean;
   onSnap: () => void;
   zoom: number;
   onZoom: (zoom: number) => void;
 };
 
-/** The Studio's one row above the lanes: undo, cut, play, how long it is now, zoom. */
+/** The Studio's one row above the lanes: play, how long it is now, zoom. What changes the edit is in the bar at the foot. */
 function StudioBar({
-  studio, playhead, total, source, isPlaying, canSplit, canRemove, onTogglePlay, onStep, onSplit, onRemove,
-  snapOn, onSnap, zoom, onZoom,
+  playhead, total, source, isPlaying, onTogglePlay, onStep, snapOn, onSnap, zoom, onZoom,
 }: BarProps) {
   const cut = source - total;
   return (
     <div className="su-tlbar">
-      <button type="button" className="su-ib" aria-label="Undo" title="Undo (Ctrl Z)" disabled={!studio.canUndo} onClick={studio.onUndo}><SuIcon name="undo" /></button>
-      <button type="button" className="su-ib" aria-label="Redo" title="Redo (Ctrl Y)" disabled={!studio.canRedo} onClick={studio.onRedo}><SuIcon name="redo" /></button>
-      <i className="su-sep" />
-      <button type="button" className="su-tb" aria-label="Split" title="Split at the playhead (S)" disabled={!canSplit} onClick={onSplit}><SuIcon name="split" /><span>Split</span></button>
-      <button type="button" className="su-tb" aria-label="Remove" title={canRemove ? 'Remove what is picked (Delete)' : 'Split the clip or pick an effect first'} disabled={!canRemove} onClick={onRemove}><SuIcon name="trash" /><span>Remove</span></button>
       <div className="su-mid">
         <button type="button" className="su-ib su-step" aria-label="Previous frame" title="Previous frame (,)" onClick={() => onStep(-1)}><SuIcon name="back" /></button>
         <button type="button" className="su-ib su-play" aria-label={isPlaying ? 'Pause' : 'Play'} title="Play or pause (Space)" onClick={onTogglePlay}><SuIcon name={isPlaying ? 'pause' : 'play'} size={20} /></button>

@@ -1,10 +1,11 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { inDesktop, WHO } from '../features/quickEditor/here';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { inDesktop, NO_PICTURE, WHO } from '../features/quickEditor/here';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, SetStateAction } from 'react';
 import '@fontsource-variable/archivo/wdth.css';
 import '../features/quickEditor/captionFonts.css';
 import { runBrowserAutoCaptions } from '../features/quickEditor/autoCaptions';
 import { CANNOT_MAKE_MP4, canMakeMp4 } from '../features/quickEditor/browserSupport';
+import { pictured, SourceVideo } from '../features/quickEditor/SourceVideo';
 import type { AutoCaptionStatus } from '../features/quickEditor/autoCaptions';
 import {
   mixedAudioFormat,
@@ -15,7 +16,7 @@ import {
 import { browserAudioDeps, readSourceAudio, soundOf, sourceAudioProblem } from '../features/quickEditor/sourceAudio';
 import type { SourceAudio } from '../features/quickEditor/sourceAudio';
 import { damagedPreviewCopy, findMissingFootage } from '../features/quickEditor/footage';
-import { measureVideoEnd, measureVideoRate } from '../features/quickEditor/sourceDuration';
+import { measureVideoEnd, measureVideoRate, startingFps } from '../features/quickEditor/sourceDuration';
 import ConfirmDialog from '../features/quickEditor/ConfirmDialog';
 import EngineNotices from '../features/quickEditor/EngineNotices';
 import { questionCopy } from '../features/quickEditor/engineQuestions';
@@ -46,8 +47,6 @@ import {
   nextEditorId,
   outputTimeToSourceTime,
   padSilences,
-  parseSrt,
-  parseVtt,
   pushHistoryState,
   redoHistory,
   removeHookTeaser,
@@ -89,6 +88,9 @@ import type { ZapPair } from '../features/quickEditor/deck';
 import { createPlayheadStore } from '../features/quickEditor/playhead';
 import { createSampleClipFile, isSampleFile } from '../features/quickEditor/sampleClip';
 import { framingStart, seedSampleEdit } from '../features/quickEditor/sampleEdit';
+import { readSticker, stickerPicture } from '../features/quickEditor/stickerFile';
+import { readSubtitles, subtitlesAdded } from '../features/quickEditor/subtitleFile';
+import { openSpeaker, restSpeaker } from '../features/quickEditor/speaker';
 import { resetFraming, typedSeconds, withGamePan } from '../features/quickEditor/stageFrame';
 import { demoFraming } from '../beta/demoFraming';
 import StageSource, { StageCropPanel } from '../features/quickEditor/StageSource';
@@ -116,6 +118,7 @@ import {
   FORMATS,
   applyFormat,
   carryLook,
+  clipName,
   createWallState,
   focusCard,
   formatOfState,
@@ -124,7 +127,7 @@ import {
   syncWallToState,
 } from '../features/quickEditor/formats';
 import type { FormatId, WallState } from '../features/quickEditor/formats';
-import { type EditSession, editKey, editStore, holdsUnreadableEdit, idsOf, leaveProject, recoverSteps, requestedEdit, restoreSavedEdit, toSavedEdit } from '../features/quickEditor/editStore';
+import { clearSavedEdits, type EditSession, type SaveTrouble, editKey, editStore, holdsUnreadableEdit, idsOf, leaveProject, recoverSteps, requestedEdit, restoreSavedEdit, toSavedEdit } from '../features/quickEditor/editStore';
 import FormatWall from '../features/quickEditor/FormatWall';
 import Loadout from '../features/quickEditor/Loadout';
 import PreviewStage from '../features/quickEditor/PreviewStage';
@@ -184,6 +187,11 @@ const WAVEFORM_BARS = 240;
 /** How long a tapped pad stays lit. */
 const PAD_FLASH_MS = 180;
 
+const CLIP_STOPPED = 'This clip stopped loading. Trying it again. If you moved or deleted the file, open it again.';
+
+/** Safari asks before it downloads, and only fetches the file once that's answered. */
+const DOWNLOAD_WAIT_MS = 5 * 60_000;
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -192,14 +200,12 @@ export function downloadBlob(blob: Blob, filename: string): void {
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => {
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }, 1500);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_WAIT_MS);
 }
 
 export function baseName(file: File | null): string {
-  return (file?.name ?? 'clip').replace(/\.[^.]+$/, '');
+  return clipName(file?.name ?? 'clip');
 }
 
 /** Holds a region still while the clip is being checked: no focus, clicks or keys reach it. React 18 has no typed `inert`. */
@@ -245,7 +251,13 @@ export function useQuickEditor(
   const sourceAudio = soundOf(sourceSound);
   // History keeps only the music settings, so the decoded beds are kept by their id for Undo to find.
   const [musicBuffers, setMusicBuffers] = useState<ReadonlyMap<string, AudioBuffer>>(() => new Map());
-  const [history, setHistory] = useState<UndoRedoHistory>(() => createHistory(createInitialEditorState(6)));
+  const [history, drawHistory] = useState<UndoRedoHistory>(() => createHistory(createInitialEditorState(6)));
+  /** The newest edit, whether or not it has been drawn: two changes in the same moment each build on the one before. */
+  const historyRef = useRef(history);
+  const setHistory = useCallback((next: SetStateAction<UndoRedoHistory>) => {
+    historyRef.current = typeof next === 'function' ? next(historyRef.current) : next;
+    drawHistory(historyRef.current);
+  }, []);
   // The playhead changes every frame, so it lives outside React state.
   const [playhead] = useState(() => createPlayheadStore(0));
 
@@ -271,13 +283,6 @@ export function useQuickEditor(
   const [sourceSize, setSourceSize] = useState({ w: 0, h: 0 });
   // How many frames a second the clip was recorded at, so nobody loses half of them without being told.
   const [sourceRate, setSourceRate] = useState<number | null>(null);
-  useEffect(() => {
-    setSourceRate(null);
-    if (!sourceFile) return;
-    const stop = new AbortController();
-    void measureVideoRate(sourceFile, stop.signal).then((rate) => { if (!stop.signal.aborted) setSourceRate(rate); });
-    return () => stop.abort();
-  }, [sourceFile]);
   const [isSample, setIsSample] = useState(false);
   const [zapSaved, setZapSaved] = useState<number | null>(null);
   /** The last silence cut, before and after, so the strip can close its gaps and Undo open them. */
@@ -342,8 +347,13 @@ export function useQuickEditor(
   const [saveSession, setSaveSession] = useState<ClipSave | null>(null);
   /** What was saved beside the edit that was opened again, for the page that saved it. */
   const [savedWith, setSavedWith] = useState<{ file: File; recipe: unknown } | null>(null);
-  /** The browser refused the last save: the latest change is only in this tab. */
-  const [saveFailed, setSaveFailed] = useState(false);
+  /** Why the last save was refused, and where it was going: the latest change is only in this tab. Null once one lands. */
+  const [refused, showRefused] = useState<{ why: SaveTrouble; session: ClipSave | null } | null>(null);
+  /** The same, for work that finishes later and can't wait for a redraw. */
+  const refusedRef = useRef(refused);
+  const setRefused = useCallback((next: typeof refused) => { refusedRef.current = next; showRefused(next); }, []);
+  const saveTrouble = refused?.why ?? null;
+  const saveFailed = saveTrouble !== null;
   const [newerEdit, setNewerEdit] = useState(false);
   /** A question waiting before something that can't be taken back. */
   const [question, setQuestion] = useState<EngineQuestion | null>(null);
@@ -356,29 +366,45 @@ export function useQuickEditor(
   const savedBaseRef = useRef<{ state: QuickEditorState; wall: WallState } | null>(null);
   /** Only the latest change needs a write while the previous one is committing. */
   const savingRef = useRef<ClipSave | null>(null);
+  const savingDoneRef = useRef<Promise<unknown>>(Promise.resolve());
   const pendingSaveRef = useRef<{ session: ClipSave; state: QuickEditorState; wall: WallState } | null>(null);
 
-  const reportSave = useCallback((session: ClipSave, result: Promise<boolean>) => {
-    void result.then((ok) => {
-      if (session.loadId === loadIdRef.current) setSaveFailed(!ok);
-    });
-  }, []);
+  /** Only the latest save's answer counts: finding out why one was refused can outlast the next. */
+  const reportRef = useRef(0);
+  const reportedRef = useRef<Promise<unknown>>(Promise.resolve());
+  const reportSave = useCallback((session: ClipSave, result: Promise<boolean>): Promise<SaveTrouble | null> => {
+    const turn = ++reportRef.current;
+    const report = (async () => {
+      const why = await result ? null : await editStore.trouble(session);
+      if (turn === reportRef.current && session.loadId === loadIdRef.current) setRefused(why && { why, session });
+      return why;
+    })();
+    reportedRef.current = report;
+    return report;
+  }, [setRefused]);
 
-  const flushSave = useCallback(function flush() {
+  /** Every save of the open edit, one at a time for each place. A refused one is said out loud, and the next that lands takes the notice away. */
+  const startSave = useCallback(function start(session: ClipSave, state: QuickEditorState, wall: WallState) {
+    savingRef.current = session;
+    const result = editStore.save(session, toSavedEdit(session.key, state, wall, Date.now(), recipeRef.current?.()));
+    const why = reportSave(session, result);
+    savingDoneRef.current = result.then(() => {
+      if (savingRef.current !== session) return;
+      savingRef.current = null;
+      const next = pendingSaveRef.current;
+      if (next?.session !== session) return;
+      pendingSaveRef.current = null;
+      start(session, next.state, next.wall);
+    });
+    return { result, why };
+  }, [reportSave]);
+
+  const flushSave = useCallback(() => {
     const pending = pendingSaveRef.current;
     if (!pending) return;
     pendingSaveRef.current = null;
-    // A refused save is said out loud, and the next one that lands takes the notice away.
-    const { session, state, wall } = pending;
-    savingRef.current = session;
-    const result = editStore.save(session, toSavedEdit(session.key, state, wall, Date.now(), recipeRef.current?.()));
-    reportSave(session, result);
-    void result.then(() => {
-      if (savingRef.current !== session) return;
-      savingRef.current = null;
-      if (pendingSaveRef.current?.session === session) flush();
-    });
-  }, [reportSave]);
+    startSave(pending.session, pending.state, pending.wall);
+  }, [startSave]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   /** The look the next opened clip starts with, chosen on the finished screen. */
@@ -391,7 +417,6 @@ export function useQuickEditor(
   /** Counts sticker images as they load, so the format wall redraws with them. */
   const [stickerLoads, setStickerLoads] = useState(0);
   const exportAbortRef = useRef<AbortController | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const audioNodeRef = useRef<AudioBufferSourceNode | null>(null);
   const lastTweakRef = useRef<{ key: string; at: number } | null>(null);
   const padFlashTimerRef = useRef<number | undefined>(undefined);
@@ -475,6 +500,15 @@ export function useQuickEditor(
       const next = updater(prev.present);
       return next === prev.present ? prev : pushHistoryState(prev, next);
     });
+  }, []);
+
+  /** A change made once a file has been read: said out loud, with Undo beside it. */
+  const commitSaying = useCallback((text: string, updater: StateUpdater) => {
+    if (!timelineReady()) return;
+    const result = pushHistoryState(historyRef.current, updater(historyRef.current.present));
+    lastTweakRef.current = null;
+    setHistory(result);
+    setApplied({ past: result.past, text });
   }, []);
 
   const replace = useCallback((updater: StateUpdater) => {
@@ -695,21 +729,24 @@ export function useQuickEditor(
 
   useEffect(() => {
     for (const sticker of state.stickers) {
-      if (stickersMapRef.current.has(sticker.id) && stickerSourcesRef.current.get(sticker.id) === sticker.dataUrl) continue;
+      if (stickerSourcesRef.current.get(sticker.id) === sticker.dataUrl) continue;
       // Another image under this id (a restored edit from another clip) is not drawn for this sticker.
       stickersMapRef.current.delete(sticker.id);
-      const img = new Image();
-      img.onload = () => {
+      void stickerPicture(sticker.dataUrl).then((img) => {
         // A load the edit has since replaced (another clip's sticker under this id) is dropped.
         if (stateRef.current.stickers.find((s) => s.id === sticker.id)?.dataUrl !== sticker.dataUrl) return;
-        stickersMapRef.current.set(sticker.id, img);
+        if (img) stickersMapRef.current.set(sticker.id, img);
         stickerSourcesRef.current.set(sticker.id, sticker.dataUrl);
         setStickerLoads((n) => n + 1);
         if (!isPlayingRef.current) drawCompositeNow(playhead.get());
-      };
-      img.src = sticker.dataUrl;
+      });
     }
   }, [state.stickers, drawCompositeNow, playhead]);
+  /** Stickers that were looked at and can't be drawn here. An older Tiltup took some in. */
+  const lostStickers = useMemo(
+    () => state.stickers.filter((s) => stickerSourcesRef.current.get(s.id) === s.dataUrl && !stickersMapRef.current.has(s.id)),
+    [state.stickers, stickerLoads], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   // While paused, any edit re-maps the playhead (it may now point at another
   // source frame, or past a shorter end) and redraws.
@@ -719,6 +756,7 @@ export function useQuickEditor(
 
   const handleVideoFrame = () => {
     previewStopsRef.current = 0;
+    reopensRef.current = 0;
     if (isPlayingRef.current) return;
     // The preview stays in view beside the boxes, so it is drawn in both modes.
     if (modeRef.current === 'crop') setFrameKey((k) => k + 1);
@@ -730,8 +768,21 @@ export function useQuickEditor(
    * stops: the player starts again a second earlier, or from the start when that is damaged too.
    */
   const previewStopsRef = useRef(0);
+  /** How often in a row the open clip had to be opened again. */
+  const reopensRef = useRef(0);
   const handleVideoError = () => {
     const video = videoRef.current;
+    // The clip was open and working. Safari drops its loading while it asks about a download, so it's opened again.
+    if (video && timelineReady() && video.error?.code !== MediaError.MEDIA_ERR_DECODE && reopensRef.current < 120) {
+      reopensRef.current += 1;
+      setIsPlaying(false);
+      if (reopensRef.current === 4) setErrorBanner(CLIP_STOPPED);
+      const id = loadIdRef.current;
+      window.setTimeout(() => {
+        if (loadIdRef.current === id && videoRef.current === video) video.load();
+      }, 1000);
+      return;
+    }
     if (!video || !timelineReady() || video.error?.code !== MediaError.MEDIA_ERR_DECODE) {
       rejectVideo(`${WHO} can’t play that file. It may be damaged or in a format it doesn’t know. Save it as an MP4 (H.264) or WebM and open it again.`);
       return;
@@ -769,22 +820,19 @@ export function useQuickEditor(
       if (typeof AudioContext === 'undefined') return;
       const mixed = await renderMixedAudioBuffer(sourceAudio, stateRef.current, musicBuffer);
       if (cancelled || !mixed) return;
-      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-        audioCtxRef.current = new AudioContext();
-      }
-      if (audioCtxRef.current.state === 'suspended') await audioCtxRef.current.resume();
+      const speaker = await openSpeaker();
       if (cancelled) return;
       stopAudioPlayback();
-      const src = audioCtxRef.current.createBufferSource();
+      const src = speaker.createBufferSource();
       src.buffer = mixed;
-      src.connect(audioCtxRef.current.destination);
+      src.connect(speaker.destination);
       // shortcut: the mix starts from the wall clock, not the audio clock, so a
       // slow render drifts a few ms; tie both to AudioContext.currentTime if it shows.
       const offset = startFrom + (performance.now() - clockStart) / 1000;
       src.start(0, clamp(offset, 0, Math.max(0, mixed.duration - 0.01)));
       audioNodeRef.current = src;
     };
-    void startAudio();
+    void startAudio().catch(() => { /* It plays without sound. */ });
 
     const tick = () => {
       if (cancelled) return;
@@ -849,8 +897,9 @@ export function useQuickEditor(
       setMusicNotSaved(false);
       setReviewOpen(false);
       setSourceSize({ w: 0, h: 0 });
+      setSourceRate(null);
       playhead.set(0);
-      setSaveFailed(false);
+      setRefused(null);
       setNewerEdit(false);
       setQuestion((asked) => (asked?.kind === 'missing' ? null : asked));
       const loadId = ++loadIdRef.current;
@@ -880,23 +929,28 @@ export function useQuickEditor(
       if (loadId !== loadIdRef.current) return;
       setSourceSound(read);
     },
-    [stopAudioPlayback, playhead, flushSave],
+    [stopAudioPlayback, playhead, flushSave, setRefused],
   );
 
   const handleLoadedMetadata = () => {
     const video = videoRef.current;
     const load = sourceLoadRef.current;
+    if (reopensRef.current > 3) setErrorBanner((now) => (now === CLIP_STOPPED ? null : now));
+    // An iPhone forgets a moment that is asked for before it has the length.
+    if (reopensRef.current) seekToOutputTime(playhead.get());
+    reopensRef.current = 0;
     // A preview loaded again after damaged video keeps the edit that is open.
     if (!video || !load || timelineReady()) return;
     setSourceSize({ w: video.videoWidth, h: video.videoHeight });
     // `stated` is the length the file gives, which its saved edit is found by.
-    const startTimeline = (duration: number, selectionEnd = duration, stated = duration) => {
+    const startTimeline = (fps: 30 | 60, duration: number, selectionEnd = duration, stated = duration) => {
       if (load.id !== loadIdRef.current || timelineLoadRef.current === load.id) return;
       timelineLoadRef.current = load.id;
       lastTweakRef.current = null;
       const initial = createInitialEditorState(duration);
       // Keep the original duration for project identity and manual extension.
       initial.segments[0].sourceEnd = selectionEnd;
+      initial.fps = fps;
       // The person's own way of starting, where the screen has settings for it.
       const chosen = startWith?.(initial);
       let startWall = chosen?.wall ?? createWallState(initial);
@@ -936,7 +990,7 @@ export function useQuickEditor(
         const key = await editKey(load.file, stated, video.videoWidth, video.videoHeight, load.abort.signal);
         if (load.id !== loadIdRef.current) return;
         if (!key) {
-          setSaveFailed(true);
+          setRefused({ why: 'browser', session: null });
           return;
         }
         await editStore.dropExpired(Date.now());
@@ -972,47 +1026,44 @@ export function useQuickEditor(
     const partialSound = duration === undefined || load.file.type === 'video/mp4' || /\.mp4$/i.test(load.file.name);
     const { signal } = load.abort;
     void (async () => {
-      const end = partialSound ? await measureVideoEnd(load.file, signal, duration).catch(() => null) : null;
+      const [end, rate] = await Promise.all([
+        partialSound ? measureVideoEnd(load.file, signal, duration).catch(() => null) : null,
+        measureVideoRate(load.file, signal).catch(() => null),
+      ]);
+      const fps = await startingFps(rate);
+      // With a format it can't read, a browser plays the sound and says nothing. Safari can be a moment late with a good one.
+      if (!video.videoWidth && !signal.aborted) await pictured(video);
       const length = duration ?? end;
       const missing = length === null ? null : await findMissingFootage(load.file, length, signal).catch(() => null);
       if (signal.aborted || load.id !== loadIdRef.current || timelineReady()) return;
-      if (length === null) {
+      setSourceRate(rate);
+      setSourceSize({ w: video.videoWidth, h: video.videoHeight });
+      if (!video.videoWidth) {
+        rejectVideo(NO_PICTURE);
+      } else if (length === null) {
         rejectVideo('Couldn’t read this video’s length. Try exporting it as an MP4 and opening it again.');
       } else if (!missing) {
-        startTimeline(length, end ?? length);
+        startTimeline(fps, length, end ?? length);
       } else if (missing.usable === 0) {
         rejectVideo('None of this video’s picture is in the file. Download or export the video again.');
       } else {
         // Said before any editing, and the part that is there is used only when the creator picks it.
         setQuestion({
           kind: 'missing', loadId: load.id, missing,
-          use: () => startTimeline(missing.usable, missing.usable, length),
+          use: () => startTimeline(fps, missing.usable, missing.usable, length),
         });
       }
     })();
     video.currentTime = 0;
   };
 
-  const handleLoadSample = useCallback(async () => {
-    setErrorBanner(null);
-    setSampleLoading(true);
-    const loadId = loadIdRef.current;
-    try {
-      const sample = await createSampleClipFile();
-      // A clip chosen or dropped while the sample was encoding wins.
-      if (loadId === loadIdRef.current) await handleLoadFile(sample, true);
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Could not make the sample clip.');
-    } finally {
-      setSampleLoading(false);
-    }
-  }, [handleLoadFile]);
-
   // On a large file the creator can edit before verification completes. An
   // in-progress digest cannot be finished by the pagehide flush.
   const baseEdit = savedBaseRef.current;
   const unsaved = saveFailed || (!saveSession && timelineReady() && !!baseEdit &&
     (baseEdit.state !== state || baseEdit.wall !== wall));
+  const saveSessionRef = useRef(saveSession);
+  saveSessionRef.current = saveSession;
   const chooseFile = useCallback(() => {
     nextLookRef.current = null;
     fileInputRef.current?.click();
@@ -1022,23 +1073,73 @@ export function useQuickEditor(
     nextLookRef.current = keepLook ? stateRef.current : null;
     fileInputRef.current?.click();
   }, []);
-  /** While the latest change is only in this tab, another clip replaces it only once the creator says so. */
-  const replaceClip = useCallback(
-    (open: () => void) => {
-      if (unsaved && sourceLoadRef.current) setQuestion({ kind: 'replace', open });
-      else open();
-    },
-    [unsaved],
-  );
+
+  /** The video chosen last, until it opens or is turned down. A newer choice stops the one before it. */
+  const choiceRef = useRef<AbortController | null>(null);
+  /** The name of a chosen video that is slow to be read, while the open clip stays up. */
+  const [slowFile, setSlowFile] = useState<string | null>(null);
+  const choose = useCallback(() => {
+    choiceRef.current?.abort();
+    const choice = choiceRef.current = new AbortController();
+    setSlowFile(null);
+    // A question about the video chosen before this one is out of date.
+    setQuestion((asked) => (asked?.kind === 'replace' ? null : asked));
+    return choice.signal;
+  }, []);
+  const stopChoice = useCallback(() => void choose(), [choose]);
+  useEffect(() => () => choiceRef.current?.abort(), []);
+
+  /**
+   * While the latest change is only in this tab, another clip replaces it only once the creator says so.
+   * Reading a video takes time and the edit can change meanwhile, so this looks at the edit as it is now,
+   * and a save still on its way is heard out first. One that takes too long counts as not saved.
+   */
+  const replaceClip = useCallback(async (signal: AbortSignal, open: () => void) => {
+    const saved = async () => {
+      for (let heard: unknown; heard !== reportedRef.current || savingRef.current === saveSessionRef.current;) {
+        if (!saveSessionRef.current) return;
+        heard = reportedRef.current;
+        await Promise.all([savingDoneRef.current, heard]);
+      }
+    };
+    const inTime = await Promise.race([saved().then(() => true), new Promise<boolean>((done) => { window.setTimeout(done, 3000, false); })]);
+    if (signal.aborted) return;
+    const base = savedBaseRef.current;
+    const onlyHere = !inTime || refusedRef.current !== null || (!saveSessionRef.current && timelineReady() && base !== null &&
+      (base.state !== stateRef.current || base.wall !== wallRef.current));
+    if (onlyHere && sourceLoadRef.current) setQuestion({ kind: 'replace', open });
+    else open();
+  }, []);
+
   // With a clip open, the new file has to play first: a bad one leaves the open clip where it was.
   const openFile = useCallback((file: File) => {
-    const start = () => replaceClip(() => void handleLoadFile(file));
-    if (!sourceLoadRef.current) { start(); return; }
-    void playable(file).then((ok) => {
-      if (ok) start();
-      else setErrorBanner(`${WHO} can’t play “${file.name}”, so your open clip is still here. Save it as an MP4 (H.264) or WebM and open it again.`);
+    const signal = choose();
+    const open = () => void handleLoadFile(file);
+    if (!sourceLoadRef.current) { open(); return; }
+    // A slow disk isn't a bad file, and it isn't a good one yet either: the open clip stays until it is known.
+    const slow = window.setTimeout(() => { if (!signal.aborted) setSlowFile(file.name); }, 1500);
+    void playable(file, signal).then((ok) => {
+      window.clearTimeout(slow);
+      if (signal.aborted) return;
+      setSlowFile(null);
+      if (ok) void replaceClip(signal, open);
+      else setErrorBanner(`${WHO} can’t show “${file.name}”, so your open clip is still here. Save it as an MP4 (H.264) or WebM and open it again.`);
     });
-  }, [handleLoadFile, replaceClip]);
+  }, [choose, handleLoadFile, replaceClip]);
+  const loadSample = useCallback(async () => {
+    // A clip chosen or dropped while the sample is being made wins.
+    const signal = choose();
+    setErrorBanner(null);
+    setSampleLoading(true);
+    try {
+      const sample = await createSampleClipFile();
+      if (!signal.aborted) await replaceClip(signal, () => void handleLoadFile(sample, true));
+    } catch (err) {
+      if (!signal.aborted) setErrorBanner(err instanceof Error ? err.message : 'Could not make the sample clip.');
+    } finally {
+      setSampleLoading(false);
+    }
+  }, [choose, handleLoadFile, replaceClip]);
   const dropFile = useCallback((file: File) => {
     // Browsers leave the type empty for some files (.mkv on Windows); the video's onError catches those.
     if (file.type && !file.type.startsWith('video/')) {
@@ -1065,7 +1166,64 @@ export function useQuickEditor(
     setIsSample(false);
     setErrorBanner(message);
   };
-  const loadSample = useCallback(() => replaceClip(() => void handleLoadSample()), [handleLoadSample, replaceClip]);
+
+  /** The open clip's own saves are let finish, so its last change is never mistaken for another tab's. */
+  const settleSaves = async () => {
+    while (saveSession && savingRef.current === saveSession) await savingDoneRef.current;
+  };
+  /**
+   * Saves this edit in the place the creator chose, and saving carries on from there. The place is never looked
+   * up again here: whatever another tab saved there since is not what they chose to replace, so it is refused.
+   */
+  const saveAt = async (session: ClipSave) => {
+    await settleSaves();
+    // Another clip can have opened in the meantime, and the edit on the screen is that one's now.
+    if (session.loadId !== loadIdRef.current) return null;
+    const { result, why } = startSave(session, stateRef.current, wallRef.current);
+    if (await result && session.loadId === loadIdRef.current) setSaveSession(session);
+    return why;
+  };
+  /** The other tab's edit can't be brought back, so this asks first, about the edit kept there now. */
+  const askToReplace = async (own: ClipSave, again: boolean) => {
+    await settleSaves();
+    const kept = await editStore.takeOver(own);
+    if (own.loadId !== loadIdRef.current) return;
+    if (!kept) setRefused({ why: 'browser', session: own });
+    // Deleted since: there is nothing left to lose. One saved there first is still refused.
+    else if (kept.revision === null) void saveAt({ ...kept, loadId: own.loadId });
+    else setQuestion((asked) => asked ?? { kind: 'over', loadId: own.loadId, kept, again });
+  };
+  /**
+   * The way out of each refused save. A write the browser dropped is tried again exactly where it was going.
+   * A deleted edit is saved as a new one, which only an empty place takes. Neither can replace another tab's edit.
+   */
+  const keepThisEdit = saveSession ? () => {
+    const { key, loadId } = saveSession;
+    if (saveTrouble === 'other') void askToReplace(saveSession, false);
+    else if (saveTrouble === 'gone') void saveAt({ key, revision: null, loadId });
+    else void saveAt(refused?.session ?? saveSession);
+  } : null;
+  /** The open clip closes with its saved edit. Left open, everything done to it afterwards would have nowhere to go. */
+  const closeDeleted = () => {
+    if (!saveSession || saveSession.loadId !== loadIdRef.current) return;
+    pendingSaveRef.current = null;
+    rejectVideo(null);
+  };
+  const deleteEdit = async (row: { key: string; revision: string }) => {
+    const open = saveSession?.key === row.key;
+    await settleSaves();
+    // The list may have been read before this tab's last save. A change from another tab matches neither.
+    const gone = await editStore.remove({ key: row.key, revision: row.revision }) || (open && await editStore.remove(saveSession));
+    if (gone && open) closeDeleted();
+    return gone;
+  };
+  const deleteAllEdits = async () => {
+    await settleSaves();
+    const cleared = await clearSavedEdits();
+    // A clip that was only opened has nothing saved, so it can stay.
+    if (cleared && saveSession?.revision) closeDeleted();
+    return cleared;
+  };
 
   /* ---------- Saved edit ---------- */
 
@@ -1143,7 +1301,7 @@ export function useQuickEditor(
       pendingSaveRef.current = null;
       setHistory((prev) => pushHistoryState(prev, offer.state));
       const { session, state, wall } = offer;
-      reportSave(session, editStore.save(session, toSavedEdit(session.key, state, wall, Date.now(), offer.saved.recipe)));
+      void reportSave(session, editStore.save(session, toSavedEdit(session.key, state, wall, Date.now(), offer.saved.recipe)));
     } else {
       reserveEditorIds(offer.past.flatMap(idsOf));
       setHistory({ ...createHistory(offer.state), past: offer.past });
@@ -1170,7 +1328,7 @@ export function useQuickEditor(
     if (!offer) return;
     setRestoreOffer(null);
     // An untouched clip forgets the saved edit. A changed one has already been saved in its place.
-    if (!editedSinceLoad()) reportSave(offer.session, editStore.remove(offer.session));
+    if (!editedSinceLoad()) void reportSave(offer.session, editStore.remove(offer.session));
     refocusProTab();
   }, [restoreOffer, reportSave]);
 
@@ -1376,42 +1534,67 @@ export function useQuickEditor(
     }
   }, [commit]);
 
+  /** Files picked while another is being read are taken in the order they were picked. */
+  const readingRef = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = useCallback(<T,>(read: () => Promise<T>): Promise<T> => {
+    const mine = readingRef.current.then(read);
+    readingRef.current = mine.catch(() => undefined);
+    return mine;
+  }, []);
+
   const handleImportSubtitles = useCallback(
     async (file: File) => {
-      const text = await file.text();
-      const lines = file.name.toLowerCase().endsWith('.vtt') ? parseVtt(text) : parseSrt(text);
-      if (lines.length === 0) {
-        setErrorBanner('That subtitle file has no captions this editor can read.');
+      const loadId = loadIdRef.current;
+      // Now and not once it is read, so what was wrong with the file before this one stays up.
+      setErrorBanner(null);
+      const read = await inTurn(() => readSubtitles(file));
+      if (loadId !== loadIdRef.current) return;
+      if ('problem' in read) {
+        setErrorBanner(read.problem);
         return;
       }
-      setErrorBanner(null);
       // An earlier speech request cannot overwrite imported subtitles.
       cancelCaptions();
-      commit((prev) => ({ ...prev, captions: { ...prev.captions, enabled: true, lines } }));
+      const { lines, backwards } = read;
+      commitSaying(subtitlesAdded(lines, stateRef.current, backwards), (prev) => ({ ...prev, captions: { ...prev.captions, enabled: true, lines } }));
     },
-    [cancelCaptions, commit],
+    [cancelCaptions, commitSaying, inTurn],
   );
 
+  /** `instead`: the sticker it takes the place of, at the same spot and time. */
   const handleAddStickerFile = useCallback(
-    (file: File) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result !== 'string') return;
-        const dataUrl = reader.result;
-        const total = totalOutputDuration(stateRef.current);
-        const start = clamp(playhead.get(), 0, Math.max(0, total - 0.5));
-        const end = Math.min(total, start + 2.5);
-        commit((prev) => ({
-          ...prev,
-          stickers: [
-            ...prev.stickers,
-            { id: nextEditorId('stk'), name: file.name, dataUrl, x: 0.5, y: 0.32, scale: 0.28, start, end },
-          ],
-        }));
-      };
-      reader.readAsDataURL(file);
+    async (file: File, instead?: string) => {
+      const loadId = loadIdRef.current;
+      setErrorBanner(null);
+      const read = await inTurn(() => readSticker(file));
+      if (loadId !== loadIdRef.current) return;
+      if ('problem' in read) {
+        setErrorBanner(read.problem);
+        return;
+      }
+      if (instead) {
+        // Removed while the picture was being read: there is no place for it any more.
+        if (!stateRef.current.stickers.some((s) => s.id === instead)) return;
+        commitSaying('Sticker replaced', (prev) => ({ ...prev, stickers: prev.stickers.map((s) => (s.id === instead ? { ...s, name: file.name, dataUrl: read.dataUrl } : s)) }));
+        return;
+      }
+      const total = totalOutputDuration(stateRef.current);
+      const start = clamp(playhead.get(), 0, Math.max(0, total - 0.5));
+      const end = Math.min(total, start + 2.5);
+      const sticker = { id: nextEditorId('stk'), name: file.name, dataUrl: read.dataUrl, x: 0.5, y: 0.32, scale: 0.28, start, end };
+      commitSaying('Sticker added', (prev) => {
+        // One already in that spot at that time would be hidden under it, so it goes a step to the side.
+        const near = prev.stickers.filter((s) => s.start < end && s.end > start);
+        for (let step = 0; step < 5 && near.some((s) => Math.hypot(s.x - sticker.x, s.y - sticker.y) < 0.02); step += 1) { sticker.x += 0.06; sticker.y += 0.06; }
+        return { ...prev, stickers: [...prev.stickers, sticker] };
+      });
     },
-    [commit, playhead],
+    [commitSaying, inTurn, playhead],
+  );
+
+  const removeSticker = useCallback(
+    (id: string) => commitSaying('Sticker removed', (prev) => ({ ...prev, stickers: prev.stickers.filter((s) => s.id !== id) })),
+    [commitSaying],
   );
 
   const handleApplyTrim = useCallback(() => {
@@ -1498,13 +1681,13 @@ export function useQuickEditor(
 
   useEffect(() => () => window.clearTimeout(padFlashTimerRef.current), []);
 
-  // Leaving the page stops a running export and releases the playback AudioContext.
+  // Leaving the page stops a running export and lets go of the sound hardware.
   useEffect(
     () => () => {
       exportAbortRef.current?.abort();
       sourceLoadRef.current?.abort.abort();
       captionAbortRef.current?.abort();
-      void audioCtxRef.current?.close().catch(() => {});
+      restSpeaker();
     },
     [],
   );
@@ -1787,7 +1970,7 @@ export function useQuickEditor(
       try {
         // Waits until this clip's sound is read, so it goes out with its own sound (or none when it has none).
         audio = await load.audio;
-        if (load.id !== loadIdRef.current) throw new Error('The clip changed before the export started. Nothing was saved.');
+        if (load.id !== loadIdRef.current) throw new Error('The clip changed before the video started. Nothing was saved.');
         // Read failed while the export waited: the export window goes, and the question comes up instead.
         if (!controller.signal.aborted && askAboutSound(audio)) {
           exportAbortRef.current = null;
@@ -1795,7 +1978,7 @@ export function useQuickEditor(
           withViewTransition(() => setExportModalOpen(false));
           return;
         }
-        if (timelineLoadRef.current !== load.id) throw new Error('The clip is still loading. Nothing was saved; export again in a moment.');
+        if (timelineLoadRef.current !== load.id) throw new Error('The clip is still loading. Nothing was saved. Try again in a moment.');
         if (controller.signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
         // The edit, the wall and the music are read once, here: every file is this one edit, and a bed
         // imported during the wait goes out with its own sound.
@@ -2000,6 +2183,11 @@ export function useQuickEditor(
     if (asked.kind === 'fresh') startFreshNow();
     else if (asked.kind === 'missing') asked.use();
     else if (asked.kind === 'replace') asked.open();
+    else if (asked.kind === 'over') {
+      if (!saveSession || asked.loadId !== loadIdRef.current) return;
+      const own = saveSession;
+      void saveAt({ ...asked.kept, loadId: asked.loadId }).then((why) => { if (why === 'other') void askToReplace(own, true); });
+    }
     else if (asked.kind === 'speech') {
       if (asked.loadId === sourceLoadRef.current?.id) void handleAutoCaptions(true, captionForRef.current);
     }
@@ -2130,6 +2318,10 @@ export function useQuickEditor(
     lastTweakRef,
     loadSample,
     lostFonts,
+    lostStickers,
+    removeSticker,
+    slowFile,
+    stopChoice,
     makeFromReview,
     missingBoxes,
     mode,
@@ -2157,8 +2349,12 @@ export function useQuickEditor(
     reviewOpen,
     sampleLoading,
     saveSession,
+    deleteEdit,
+    deleteAllEdits,
     savedWith,
     saveFailed,
+    saveTrouble,
+    keepThisEdit,
     setActiveTab,
     setApplied,
     setCalloutLabel,
@@ -2207,6 +2403,7 @@ export function useQuickEditor(
     view,
     wall,
     wallRef,
+    musicBuffer,
     waveformBars,
     zapPair,
     zapQuestion,
@@ -2225,22 +2422,26 @@ export function useQuickEditor(
 
 export type Editor = ReturnType<typeof useQuickEditor>;
 
-/** Whether this browser can play the file, asked without touching the clip that is open. */
-function playable(file: File): Promise<boolean> {
+/** Whether this browser can play the file, asked without touching the clip that is open. It takes as long as it takes: `signal` stops it. */
+function playable(file: File, signal: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
     const video = document.createElement('video');
     const url = URL.createObjectURL(file);
     const done = (ok: boolean) => {
-      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
       video.onloadedmetadata = video.onerror = null;
       video.removeAttribute('src');
       video.load();
       URL.revokeObjectURL(url);
       resolve(ok);
     };
-    // A slow disk isn't a bad file: the usual checks take over from here.
-    const timer = setTimeout(() => done(true), 8000);
-    video.onloadedmetadata = () => done(true);
+    const stop = () => done(false);
+    signal.addEventListener('abort', stop);
+    // The sound alone may play with nothing said. Safari can be a moment late with a good picture.
+    video.onloadedmetadata = () => {
+      if (video.videoWidth) done(true);
+      else void pictured(video).then(() => { if (!signal.aborted) done(video.videoWidth > 0); });
+    };
     video.onerror = () => done(false);
     video.preload = 'metadata';
     video.src = url;
@@ -2249,6 +2450,10 @@ function playable(file: File): Promise<boolean> {
 
 export default function QuickEditor() {
   const {
+    lostStickers,
+    removeSticker,
+    slowFile,
+    stopChoice,
     EditDialog,
     activeTab,
     addMusicFile,
@@ -2366,7 +2571,8 @@ export default function QuickEditor() {
     retryFonts,
     reviewOpen,
     sampleLoading,
-    saveFailed,
+    saveTrouble,
+    keepThisEdit,
     setActiveTab,
     setApplied,
     setCalloutLabel,
@@ -2483,7 +2689,8 @@ export default function QuickEditor() {
             <button type="button" aria-label="Revert applied changes" onClick={undo}>Undo</button>
           </div>
         )}
-        <EngineNotices sound={sourceSound} saveFailed={saveFailed} newerEdit={newerEdit} font={fontNews.problem} onFont={retryFonts} />
+        <EngineNotices sound={sourceSound} saveTrouble={saveTrouble} onSave={keepThisEdit} newerEdit={newerEdit} font={fontNews.problem} onFont={retryFonts}
+          slow={slowFile} onStay={stopChoice} stickers={lostStickers} onSticker={handleAddStickerFile} onDropSticker={removeSticker} />
 
         <input
           ref={fileInputRef}
@@ -2507,13 +2714,9 @@ export default function QuickEditor() {
           />
         ) : (
           <>
-            <video
+            <SourceVideo
               ref={attachVideo}
               src={sourceUrl ?? undefined}
-              muted
-              playsInline
-              preload="auto"
-              hidden
               onLoadedMetadata={handleLoadedMetadata}
               onError={handleVideoError}
               onLoadedData={handleVideoFrame}

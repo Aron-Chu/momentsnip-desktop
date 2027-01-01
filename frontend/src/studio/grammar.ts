@@ -5,7 +5,7 @@
  */
 import { CAPTION_FONTS } from '../features/quickEditor/captionFonts.js';
 import { readScopes, scopeText, secs, tidyTimes, type Scope } from './times.js';
-import { apart, isPlain, LOUD, plainWords, quoteWords } from './words.js';
+import { apart, isPlain, KEEP_SIDE, LOUD, plainWords, quoteWords } from './words.js';
 
 /** Which part a step is for. No scopes means none was said. */
 export type Over = { scopes: Scope[]; except: boolean; lasting: number | null };
@@ -270,6 +270,21 @@ function whichOf(w: string, over: Over, quote?: string): Which {
   };
 }
 
+/** Words after “zoom in on the …” that mean a moment, an amount or the whole picture. Anything else names a thing to find. */
+const NOT_A_THING = /^(?:it|this|that|these|those|there|here|now|§|\d.*|loud\w*|noisiest|big\w*|best|good|funn\w+|cool|key|main|important|exciting|high\w*|action|moments?|parts?|bits?|points?|spots?|times?|clips?|video|sections?|second|seconds|minutes?|beats?|drops?|music|sound|laughs?|screams?|shouts?|hits?|kills?|impacts?|punch\w*|start|beginning|intro|opening|end|ending|outro|finish|first|last|third|next|middle|center|halfway|half|playhead|cursor|whole|full|entire|every\w*|each|all|both|max\w*|more|most|less|least|a|little|bit|lot|tiny|same|other|one|ones|two|three|slow\w*|fast\w*|quick\w*|smooth\w*|gradual\w*|captions?|titles?|text|words?|headline|zooms?|cuts?|pauses?|quiet\w*|silen\w+|and|then|but|please)$/;
+const LITTLE = /^(?:my|his|her|their|our|your|the|a|an|very|really|just|only|some|any|where|when)$/;
+function namesAThing(w: string): boolean {
+  for (const m of w.matchAll(/\b(?:on|onto|into|to|at) ((?:\S+ ?){1,6})/g)) {
+    const rest = m[1].trim().split(' ');
+    let i = 0;
+    while (i < rest.length && (LITTLE.test(rest[i]) || /^(?:this|that)$/.test(rest[i]) && rest[i + 1])) i++;
+    // “Zoom on her” and “on my” name somebody even with nothing after.
+    const thing = rest[i] ?? (/^(?:her|his|my|their|our)$/.test(rest[0]) ? rest[0] : '');
+    if (thing && !NOT_A_THING.test(thing)) return true;
+  }
+  return false;
+}
+
 const hushes = (w: string): boolean => /\bmut(?:e|ed)\b|\bsilenced?\b/.test(w) && !cuts.test(w) && only(w, MUTE_WORDS);
 const MOVING = 'It can’t move parts around by typing. Drag them into order on the timeline: split first with S, then drag.';
 const TURN = /\b(earlier|later|sooner)\b/;
@@ -373,9 +388,15 @@ function read(clause: string, quotes: readonly string[], at: number, had: boolea
   if (!no && /^(?:swap|switch|reorder|rearrange|shuffle)\b/.test(w) && (timed || /\b(?:parts?|bits?|clips?|sections?|halves|order|first|last|start|end|§)\b/.test(w))) return ask(MOVING);
   if (!no && /^(?:move|put|bring|shift)\b/.test(w) && scopes.length > 1 && scopes.some((s) => ['range', 'first', 'last', 'share', 'middle'].includes(s.k)) && only(w, any('move|put|bring|shift|before|after|front|back|over|then'))) return ask(MOVING);
   if (!no && /^(?:split|slice)\b/.test(w) && timed && only(w, any('split|slice|two|half|make'))) return ask('It can’t split by typing. Put the playhead there and press S, or the Split button. To take a part out, say “cut 5 to 9”.');
-  if (!no && !/\bcaptions?\b/.test(w) && cuts.test(w) && /\b(?:left|right|top|bottom) (?:and (?:left|right|top|bottom) )?(?:side|sides|edge|edges|half|part|corner|third)\b|\bsides\b/.test(w)) return ask('It can’t crop one side of the picture. It can fill the screen, and then you drag the picture to pick what shows.', [{ label: 'Fill the screen', say: 'fill the screen' }]);
+  if (!no && !KEEP_SIDE.test(w) && !/\bcaptions?\b/.test(w) && cuts.test(w) && /\b(?:left|right|top|bottom) (?:and (?:left|right|top|bottom) )?(?:side|sides|edge|edges|half|part|corner|third)\b|\bsides\b/.test(w)) return ask('It can’t crop one side of the picture. It can fill the screen, and then you drag the picture to pick what shows.', [{ label: 'Fill the screen', say: 'fill the screen' }]);
   if (!no && timed && /\bblur\w*\b/.test(w) && only(w, any('blur|blurred|blurry|make|out|everything|picture|screen'))) return ask(`It can’t blur a part of the video. The nearest is a start out of focus that clears${scopes[0].k === 'range' || scopes[0].k === 'at' ? `: say “come into focus at ${scopes[0].a}”` : ', called “come into focus”'}.`);
-  if (!no && /\bzoom\w*\b/.test(w) && !scopes.some((s) => ['range', 'at', 'loud'].includes(s.k)) && !LOUD.test(plain) && /\b(?:on|onto|into|to|at) (?:my |his |her |their |our |the |a |that |this )*(?:faces?|eyes?|head|mouth|hands?|left|right|corner|top|bottom|person|guy|girl|man|woman|dog|cat|ball|car|screen|logo|chat|map|him|her|them|me)\b/.test(w)) return ask('It can’t find that in the picture by itself. It can zoom into the middle: say when, like “zoom at 12”.', [{ label: `Zoom at ${secs(at)}, where the playhead is`, say: `zoom at ${at} s` }]);
+  // With a time it knows when, not where, so the change still waits for a yes to the middle.
+  if (!no && /\bzoom\w*\b/.test(w) && namesAThing(w)) {
+    const when = scopes.filter((s) => s.k === 'range' || s.k === 'at' || s.k === 'loud');
+    const slow = /\bslow\w*|\bsmooth\w*|\bgradual\w*/.test(w) ? 'slowly ' : '';
+    if (when.length) { const said = when.map(scopeText).join(' and '); return ask('It can’t find that in the picture by itself, so nothing has changed. It can zoom into the middle instead.', [{ label: `Zoom into the middle ${said}`, say: `${slow}zoom in ${said}` }]); }
+    return ask('It can’t find that in the picture by itself. It can zoom into the middle: say when, like “zoom at 12”.', [{ label: `Zoom at ${secs(at)}, where the playhead is`, say: `${slow}zoom at ${at} s` }]);
+  }
 
   if (!no && !except && !/\bexcept\b/.test(typed) && /\b(?:mut(?:e|ed)|silenced?|remove|take|turn|cut)\b/.test(w) && only(w, any('mute|muted|silence|silenced|remove|take|turn|cut|out|off|down|my|voice|mic|microphone|talking|speech|vocals')) && /\b(?:voice|mic|microphone|talking|speech|vocals)\b/.test(w)) return ask('Your voice and the rest of the clip are one sound, so one can’t go without the other. It can mute the clip’s own sound. Music you added keeps playing.', [{ label: 'Mute the clip’s sound', say: `mute ${timed ? scopes.map(scopeText).join(' and ') : 'the sound'}` }]);
   /* One pause of several */

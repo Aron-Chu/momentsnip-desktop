@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COMBOS, FX, FX_GROUPS, LOOK_ROWS, TRANSITION_ROWS, fxSpec, matches, type ComboSpec, type FxGroup, type FxSpec, type TransitionGroup, type TransitionKind } from '../features/quickEditor/fx/catalog';
-import { NEUTRAL_ADJUST, updateSegment, type PictureAdjust, type QuickEditorState } from '../features/quickEditor/model';
+import { NEUTRAL_ADJUST, shownItemStart, updateSegment, type PictureAdjust, type QuickEditorState } from '../features/quickEditor/model';
 import { stageClock } from '../features/quickEditor/stageFrame';
 import { Fader } from '../features/quickEditor/ui';
 import type { Editor } from '../pages/QuickEditor';
+import { joinToUse, joinsOf } from './EditorBar';
 import { SuIcon } from './icons';
 import { Tile, Tiles, useDemoFrames, useTileState, type Demo } from './media';
 import { At, Chips, Search, type Change } from './parts';
@@ -46,8 +47,10 @@ export function EffectsTool({ ed, change, onAdded }: { ed: Editor; change: Chang
     const added = 'fx' in what ? addCombo(state, what, now) : addFx(state, what, now);
     if (added.error) { ed.setErrorBanner(added.error); return; }
     ed.setErrorBanner(null);
-    change(`${what.name} added at ${stageClock(now)}`, added.state);
     const fresh = added.state.effects.filter((e) => !state.effects.some((old) => old.id === e.id));
+    // Near the end it starts early enough to fit, so this says where it is, not where it was asked for.
+    const from = fresh.map((e) => shownItemStart(added.state, { kind: 'effect', id: e.id }) ?? e.start);
+    change(`${what.name} added at ${stageClock(from.length ? Math.min(...from) : now)}`, added.state);
     if (fresh.length) onAdded('fx' in what ? null : fresh[0].id, Math.min(...fresh.map((e) => e.start)), Math.max(...fresh.map((e) => e.start + e.duration)));
   };
 
@@ -61,9 +64,13 @@ export function EffectsTool({ ed, change, onAdded }: { ed: Editor; change: Chang
     return had;
   }, []);
 
-  // A transition belongs to the clip it leads into, so the first one can't have one.
-  const index = state.segments.findIndex((s) => s.id === state.selectedSegmentId);
-  const into = index > 0 ? state.segments[index] : null;
+  // A transition belongs to the part it leads into, so the first one can't have one.
+  const joins = joinsOf(state);
+  const join = joinToUse(state, ed.playhead.get());
+  const into = state.segments.find((s) => s.id === join?.id) ?? null;
+  // After many cuts the places scroll in their own row, so the one in use is brought into it.
+  const places = useRef<HTMLDivElement>(null);
+  useEffect(() => { places.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [into?.id, tab]);
 
   const clear = () => setQuery('');
   return (
@@ -114,7 +121,10 @@ export function EffectsTool({ ed, change, onAdded }: { ed: Editor; change: Chang
               <button type="button" className="sec" onClick={ed.handleSplit}>Split at <At playhead={ed.playhead} /></button>
             </div>
           ) : (
-            <p className="quiet">{into ? `Leads into clip ${index + 1}. Pick another clip on the timeline to change where it goes.` : 'Pick the clip it should lead into, on the timeline.'}</p>
+            <div className="joins" ref={places}>
+              <p className="quiet">Where it goes</p>
+              <Chips label="Where it goes" all={joins} value={join!.id} onChange={(id) => { ed.replace((prev) => ({ ...prev, selectedSegmentId: id })); ed.handleSeek(joins.find((j) => j.id === id)!.at); }} />
+            </div>
           )}
           {into?.transitionIn ? (
             <button type="button" className="sec" onClick={() => change('Transition removed', { ...state, segments: updateSegment(state.segments, into.id, { transitionIn: null }) })}>Remove the transition</button>
@@ -123,7 +133,7 @@ export function EffectsTool({ ed, change, onAdded }: { ed: Editor; change: Chang
             <Tiles label="Transitions">
               {cuts.map(([id, name]) => (
                 <Tile key={id} demo={CUT_DEMO.get(id)!} state={tile} frames={frames} name={name} pressed={into?.transitionIn === id} disabled={!into}
-                  onPick={() => into && change(`${name} added`, { ...state, segments: updateSegment(state.segments, into.id, { transitionIn: id }) })} />
+                  onPick={() => into && change(`${name} added`, { ...state, selectedSegmentId: into.id, segments: updateSegment(state.segments, into.id, { transitionIn: id }) })} />
               ))}
             </Tiles>
           ) : <Nothing onClear={clear} />}

@@ -73,7 +73,7 @@ export default function Palette({ open, commands, onClose, onSay }: {
       {rows.length ? (
         <ul id={id} role="listbox" aria-label="Results" tabIndex={-1}>
           {rows.map((row, i) => (
-            <li key={row.id} id={`${id}-${i}`} role="option" aria-selected={i === on} onClick={() => run(row)}><SuIcon name={row.icon} /><span>{row.name}</span>{row.keys ? <kbd>{row.keys}</kbd> : null}<em>{row.kind}</em></li>
+            <li key={row.id} id={`${id}-${i}`} role="option" aria-selected={i === on} onClick={() => run(row)}><SuIcon name={row.icon} /><span>{row.name}</span>{row.keys ? <kbd>{row.keys}</kbd> : null}{row.kind === 'Do' ? null : <em>{row.kind}</em>}</li>
           ))}
         </ul>
       ) : null}

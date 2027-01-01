@@ -3,13 +3,15 @@ import { deadAirLeft, safeZoneIssue } from '../features/quickEditor/deck.js';
 import { WHO } from '../features/quickEditor/here.js';
 import { boxWords, type PlacedBox } from '../features/quickEditor/formats.js';
 import { getOutputDimensions, totalOutputDuration, type QuickEditorState, type SilenceRegion } from '../features/quickEditor/model.js';
-import { SITES } from './post.js';
+import { secondsText, SITES } from './post.js';
 
 export type FixId = 'boxes' | 'clear' | 'opening' | 'quiet' | 'loudness' | 'captions' | 'lines' | 'size' | 'trim' | 'music' | 'rate';
 export type CheckRow = { id: string; as: 'ok' | 'warn' | 'note'; title: string; note: string; fix?: { id: FixId; label: string; /** The caption line or effect it is about. */ line?: string } };
 
 export type CheckFacts = {
   state: QuickEditorState;
+  /** Only for a saved MP4 that still matches this edit. */
+  durationUs?: number;
   silences: SilenceRegion[];
   missing: readonly PlacedBox[];
   size: { w: number; h: number };
@@ -20,6 +22,8 @@ export type CheckFacts = {
   blocked: string | null;
   /** A font the video is drawn in didn't load, and what to do; empty or absent when they all did. */
   font?: string;
+  /** The names of stickers that can't be drawn here; empty or absent when they all can. */
+  stickers?: readonly string[];
   /** Letters in the captions the picked font doesn't have, as a sentence; empty or absent when it has them all. */
   letters?: string;
   /** Letters in the headline and other titles that their font doesn't have. */
@@ -48,14 +52,19 @@ export function enlarged(state: QuickEditorState, size: { w: number; h: number }
 }
 
 /** Everything worth a look before posting, worst first. Each row says what it is in plain words. */
-export function runChecks({ state, silences, missing, size, recorded, hasSound, blocked, font, letters, titleLacks = [] }: CheckFacts): CheckRow[] {
+export function runChecks({ state, durationUs, silences, missing, size, recorded, hasSound, blocked, font, stickers = [], letters, titleLacks = [] }: CheckFacts): CheckRow[] {
   const rows: CheckRow[] = [];
-  const total = totalOutputDuration(state);
+  const total = durationUs === undefined ? totalOutputDuration(state) : durationUs / 1_000_000;
   const lines = state.captions.lines.filter((l) => l.text.trim());
 
   if (blocked) rows.push({ id: 'blocked', as: 'warn', title: `${WHO} can’t make the video`, note: blocked });
 
   if (font) rows.push({ id: 'font', as: 'warn', title: 'The video can’t be saved yet', note: font, fix: { id: 'lines', label: 'Show me' } });
+
+  if (stickers.length) rows.push({
+    id: 'sticker', as: 'warn', title: 'The video can’t be saved yet',
+    note: `${WHO} can’t show ${list(stickers.map((name) => `“${name}”`))}. Choose another picture or remove it, at the top of the page.`,
+  });
 
   if (missing.length) rows.push({
     id: 'boxes', as: 'warn', title: `The ${boxWords(missing)} ${missing.length > 1 ? 'aren’t' : 'isn’t'} placed yet`,
@@ -69,12 +78,14 @@ export function runChecks({ state, silences, missing, size, recorded, hasSound, 
 
   const short = SITES.filter((s) => total < s.minSeconds);
   const long = SITES.filter((s) => total > s.maxSeconds);
-  const clock = `${total.toFixed(1)} seconds long`;
+  const clock = `${secondsText(total)} seconds long`;
   rows.push(short.length
     ? { id: 'length', as: 'warn', title: clock, note: `Too short for ${list(short.map((s) => s.name))}.` }
     : long.length
-      ? { id: 'length', as: 'warn', title: clock, note: long.map((s) => s.lengthNote).join(' '), fix: { id: 'trim', label: 'Shorten it' } }
-      : { id: 'length', as: 'ok', title: clock, note: 'Fits Shorts, TikTok and Reels.' });
+      ? { id: 'length', as: 'warn', title: clock, note: `Too long for ${list(long.map((s) => s.name))}. ${long.map((s) => s.lengthNote).join(' ')}`, fix: { id: 'trim', label: 'Shorten it' } }
+      : durationUs === undefined
+        ? { id: 'length', as: 'note', title: clock, note: 'Should fit Shorts, TikTok and Reels. Measured again when you save.' }
+        : { id: 'length', as: 'ok', title: clock, note: 'Fits Shorts, TikTok and Reels.' });
 
   const air = deadAirLeft(state, silences);
   const opening = silences.find((s) => state.segments[0] && s.start <= state.segments[0].sourceStart + 0.05 && s.end - state.segments[0].sourceStart > 0.6);
@@ -136,6 +147,7 @@ export function runChecks({ state, silences, missing, size, recorded, hasSound, 
     const out = getOutputDimensions(state.aspect);
     rows.push({ id: 'sharp', as: 'note', title: 'It will look a little soft', note: `The original is ${size.w} × ${size.h}. It is enlarged ${times.toFixed(1)} times to fill ${out.width} × ${out.height}.` });
   }
-  const rank = { warn: 0, note: 1, ok: 2 };
-  return rows.sort((a, b) => rank[a.as] - rank[b.as]);
+  // Among the notes, one with something to press comes first.
+  const rank = (r: CheckRow) => (r.as === 'warn' ? 0 : r.as === 'ok' ? 3 : r.fix ? 1 : 2);
+  return rows.sort((a, b) => rank(a) - rank(b));
 }

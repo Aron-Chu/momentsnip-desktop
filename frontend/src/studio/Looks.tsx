@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { renderCompositeFrame } from '../features/quickEditor/canvasRenderer';
 import { placedBoxes } from '../features/quickEditor/formats';
 import { matches } from '../features/quickEditor/fx/catalog';
@@ -8,7 +8,6 @@ import { collection, savedTemplates, templateStoreKey, templateVariant, timingPl
 import type { Editor } from '../pages/QuickEditor';
 import { SuIcon } from './icons';
 import { Tiles, useDemoFrames, type DemoFrames } from './media';
-import { NoClip } from './Front';
 import { Chips, Search, type Change } from './parts';
 
 type Group = 'All' | Card['group'];
@@ -31,47 +30,72 @@ const withSampleWords = (state: QuickEditorState): QuickEditorState => (state.ca
 const CAMERA_LAYOUTS: ReadonlyArray<QuickEditorState['layoutMode']> = ['stacked_cam_top', 'stacked_game_top', 'pip_corner'];
 const needsCamera = (card: Card) => Boolean(card.recipe.frame && CAMERA_LAYOUTS.includes(card.recipe.frame.layout));
 
+/* The small pictures are drawn a few at a time, so the page stays quick while they fill in. */
+const waiting = new Set<() => void>();
+let drawing = 0;
+const drawSome = () => {
+  const until = performance.now() + 8;
+  for (const draw of waiting) {
+    waiting.delete(draw);
+    draw();
+    if (performance.now() > until) break;
+  }
+  drawing = waiting.size ? requestAnimationFrame(drawSome) : 0;
+};
+const drawSoon = (draw: () => void) => {
+  waiting.add(draw);
+  drawing ||= requestAnimationFrame(drawSome);
+  return () => { waiting.delete(draw); };
+};
+
 /** One look on the person's own frame, drawn once per change. */
-function LookPicture({ card, state, frames, width, label }: { card: Card; state: QuickEditorState; frames: DemoFrames; width: number; label?: string }) {
+function LookPicture({ card, state, frames, width }: { card: Card; state: QuickEditorState; frames: DemoFrames; width: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [near, setNear] = useState(Boolean(label));
+  const [near, setNear] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || label) return;
+    if (!el) return;
     const watch = new IntersectionObserver((seen) => setNear(seen[seen.length - 1].isIntersecting), { rootMargin: '200px' });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [label]);
-  const look = useMemo(() => (near ? templateVariant(state, card.recipe).state : null), [near, state, card]);
-  const size = getOutputDimensions((look ?? state).aspect);
-  useEffect(() => {
-    const ctx = ref.current?.getContext('2d');
-    if (!ctx || !look || !frames || !ref.current) return;
-    const out = getOutputDimensions(look.aspect);
-    const { width: w, height: h } = ref.current;
-    ctx.setTransform(w / out.width, 0, 0, h / out.height, 0, 0);
-    try { renderCompositeFrame(ctx, frames.a, frames.a.width, frames.a.height, look, 0.6, { filterScale: w / out.width }); } catch { /* The name still says what it is. */ }
-  }, [look, frames, width, size.width]);
-  return <canvas ref={ref} width={width} height={Math.round((width * size.height) / size.width)} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} />;
+  }, []);
+  const size = getOutputDimensions(card.recipe.frame?.aspect ?? state.aspect);
+  useLayoutEffect(() => {
+    if (!near || !frames) return;
+    const draw = () => {
+      const el = ref.current;
+      const ctx = el?.getContext('2d');
+      if (!el || !ctx) return;
+      const look = templateVariant(state, card.recipe).state;
+      const out = getOutputDimensions(look.aspect);
+      ctx.setTransform(el.width / out.width, 0, 0, el.height / out.height, 0, 0);
+      try { renderCompositeFrame(ctx, frames.a, frames.a.width, frames.a.height, look, 0.6, { filterScale: el.width / out.width }); } catch { /* The name still says what it is. */ }
+      el.dataset.drawn = '';
+    };
+    return drawSoon(draw);
+  }, [near, state, card, frames, width, size.width, size.height]);
+  return <canvas ref={ref} width={width} height={Math.round((width * size.height) / size.width)} aria-hidden="true" />;
 }
 
-export default function Looks({ ed, change, id, setId, onOpen, onDone }: { ed: Editor; change: Change; id: string; setId: (id: string) => void; onOpen: () => void; onDone: () => void }) {
+/** The look a link or a search names, when there is one by that name. */
+export const lookNamed = (id: string): { name: string; description: string } | null => {
+  const card = [...saved(), ...collection].find((c) => c.id === id);
+  return card ? { name: card.recipe.name, description: card.description } : null;
+};
+
+/** The same edit, whatever its pieces are called inside. */
+const sameEdit = (a: QuickEditorState, b: QuickEditorState) => {
+  const plain = (state: QuickEditorState) => JSON.stringify(state, (key, value) => (key === 'id' ? undefined : value));
+  return plain(a) === plain(b);
+};
+
+/** The look that was pressed: what is in it, and the button that uses it. */
+function Picked({ ed, card, camera, change, onDone }: { ed: Editor; card: Card; camera: boolean; change: Change; onDone: () => void }) {
   const { state } = ed;
-  const [mine] = useState(saved);
-  // Every look is drawn and used with the camera where this clip has it.
-  const placed = useMemo(() => placedBoxes(state, ed.wall), [state, ed.wall]);
-  const all = useMemo(() => [...mine, ...collection].map((c) => ({ ...c, recipe: withPlaced(c.recipe, placed) })), [mine, placed]);
-  const [query, setQuery] = useState('');
-  const [group, setGroup] = useState<Group>('All');
-  const frames = useDemoFrames(ed.videoEl, ed.sourceUrl);
-  const shown = useMemo(() => withSampleWords(state), [state]);
-  if (!ed.sourceFile) return <div className="place"><NoClip title="See every look on your own clip" onOpen={onOpen}>A look sets the layout, captions and effects in one go. You can change any of it after.</NoClip></div>;
-  const groups: Group[] = ['All', ...(mine.length ? ['Saved' as const] : []), 'Story', 'Action', 'Social', 'Stream', 'Retro', 'Party'];
-  // The shape being made comes first. The others are still there, further down.
-  const fits = (c: Card) => Number(!c.recipe.frame || c.recipe.frame.aspect === state.aspect);
-  const rows = all.filter((c) => (query || group === 'All' || c.group === group) && matches(query, c.recipe.name, c.group, c.description)).sort((a, b) => fits(b) - fits(a));
-  const card = all.find((c) => c.id === id) ?? all[0];
-  const variant = templateVariant(state, card.recipe);
+  const variant = useMemo(() => templateVariant(state, card.recipe), [state, card]);
+  // With the camera still to be shown there is a next step, so the button stays.
+  const placing = needsCamera(card) && !camera;
+  const used = useMemo(() => !placing && !variant.disabled && sameEdit(state, variant.state), [state, variant, placing]);
   const frame = card.recipe.frame;
   const fx = card.recipe.fx?.length ?? 0;
   const plan = timingPlan(state, card.recipe);
@@ -87,31 +111,67 @@ export default function Looks({ ed, change, id, setId, onOpen, onDone }: { ed: E
   // The look is the main thing. Taking footage out is a second choice, with the length it leaves.
   const use = (
     <span className="lk-use">
-      {frame || !cuts ? <button type="button" className="pri" disabled={Boolean(variant.disabled)} onClick={() => apply(false)}>Use this look</button> : null}
+      {frame || !cuts ? <button type="button" className={used ? 'sec' : 'pri'} disabled={Boolean(variant.disabled)} aria-disabled={used || undefined} onClick={() => { if (!used) apply(false); }}>{used ? 'In use' : 'Use this look'}</button> : null}
       {cuts ? <button type="button" className={frame ? 'sec' : 'pri'} onClick={() => apply(true)}>{frame ? `Also cut it to ${short} s` : `Cut it to ${short} s`}</button> : null}
     </span>
   );
   return (
-    <div className="place looks">
-      <section className="lk-main" aria-label={card.recipe.name}>
-        <div className="lk-tall"><LookPicture card={card} state={shown} frames={frames} width={540} label={`Your clip in ${card.recipe.name}`} /></div>
-        <div className="lk-copy">
-          <h1>{card.recipe.name}</h1>
-          <p>{card.description}</p>
-          {frame ? (
-            <dl className="facts">
-              <div><dt>Shape</dt><dd>{SHAPE[frame.aspect]}</dd></div>
-              <div><dt>Layout</dt><dd>{LAYOUT[frame.layout]}</dd></div>
-              <div><dt>Captions</dt><dd>{CAPTION[frame.caption] ?? frame.caption.charAt(0).toUpperCase() + frame.caption.slice(1).replace(/_/g, ' ')}</dd></div>
-              <div><dt>Effects</dt><dd>{fx ? `${fx} added` : 'None'}</dd></div>
-            </dl>
-          ) : null}
-          {plan ? <p className="lk-cuts">{cuts ? plan.text : `Only the look changes here. Its cuts can’t be used: ${plan.disabled!.charAt(0).toLowerCase()}${plan.disabled!.slice(1)}`}</p> : null}
-          {needsCamera(card) && !placed.camera ? <p className="lk-cuts">This one puts your camera in its own box. You’ll show Tiltup where the camera is next.</p> : null}
-          {use}
-          {variant.disabled ? <p className="quiet">{variant.disabled}</p> : null}
+    <section className="lk-bar" aria-label="The look you picked">
+      <details className="lk-what">
+        <summary><h3>{card.recipe.name}</h3>{cuts ? <small>With its cuts: {short} s</small> : null}<span>What’s in it</span><SuIcon name="chev" size={16} /></summary>
+        <div>
+        <p>{card.description}</p>
+        {frame || cuts ? (
+          <dl className="facts">
+            {frame ? <div><dt>Shape</dt><dd>{SHAPE[frame.aspect]}</dd></div> : null}
+            {frame ? <div><dt>Layout</dt><dd>{LAYOUT[frame.layout]}</dd></div> : null}
+            {frame ? <div><dt>Captions</dt><dd>{CAPTION[frame.caption] ?? frame.caption.charAt(0).toUpperCase() + frame.caption.slice(1).replace(/_/g, ' ')}</dd></div> : null}
+            {frame ? <div><dt>Effects</dt><dd>{fx ? `${fx} added` : 'None'}</dd></div> : null}
+            {cuts ? <div><dt>Cuts</dt><dd className="lk-cuts">{plan!.text}</dd></div> : null}
+          </dl>
+        ) : null}
+        {state.captions.lines.length || !frame ? null : <p className="lk-words">“Your words here” stands in for your captions. They show in this style once you make or type some.</p>}
         </div>
-      </section>
+      </details>
+      {plan && !cuts ? <p className="lk-cuts lk-note">Only the look changes here. Its cuts can’t be used: {plan.disabled!.charAt(0).toLowerCase()}{plan.disabled!.slice(1)}</p> : null}
+      {placing ? <p className="lk-note">This one puts your camera in its own box. You’ll show Tiltup where the camera is next.</p> : null}
+      {variant.disabled ? <p>{variant.disabled}</p> : null}
+      {use}
+    </section>
+  );
+}
+
+/** Every look as a tool beside Layout: drawn on this clip, with the one picked and the button that uses it always in reach. */
+export default function LooksTool({ ed, change, id, setId, onDone }: { ed: Editor; change: Change; id: string; setId: (id: string) => void; onDone: () => void }) {
+  const { state } = ed;
+  const [mine] = useState(saved);
+  // Every look is drawn and used with the camera where this clip has it.
+  const placed = useMemo(() => placedBoxes(state, ed.wall), [state, ed.wall]);
+  const all = useMemo(() => [...mine, ...collection].map((c) => ({ ...c, recipe: withPlaced(c.recipe, placed) })), [mine, placed]);
+  const [query, setQuery] = useState('');
+  const [group, setGroup] = useState<Group>('All');
+  const root = useRef<HTMLDivElement>(null);
+  // A link or the last visit can name one far down the list.
+  useEffect(() => {
+    const panel = root.current?.closest('.panel');
+    const grid = root.current?.querySelector('.lkgrid');
+    const tile = grid?.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
+    const first = grid?.querySelector('[aria-pressed]')?.getBoundingClientRect();
+    const bar = root.current?.querySelector('.lk-bar')?.getBoundingClientRect();
+    // Only this list moves. On a short window the editor around it scrolls too, and it stays where it is.
+    if (tile && first && bar && tile.top > first.top + 1 && tile.top > bar.top - 60) panel?.scrollBy({ top: tile.top - first.top });
+    // A phone's sheet is short: it opens on the looks, with the search a pull away above them.
+    else if (panel && panel.clientHeight < 340) panel.scrollTop += (panel.querySelector('.lk-top .tabs')?.getBoundingClientRect().top ?? 0) - (panel.querySelector('.shut')?.getBoundingClientRect().bottom ?? 0);
+  }, []);
+  const frames = useDemoFrames(ed.videoEl, ed.sourceUrl);
+  const shown = useMemo(() => withSampleWords(state), [state]);
+  const groups: Group[] = ['All', ...(mine.length ? ['Saved' as const] : []), 'Story', 'Action', 'Social', 'Stream', 'Retro', 'Party'];
+  // The shape being made comes first. The others are still there, further down.
+  const fits = (c: Card) => Number(!c.recipe.frame || c.recipe.frame.aspect === state.aspect);
+  const rows = all.filter((c) => (query || group === 'All' || c.group === group) && matches(query, c.recipe.name, c.group, c.description)).sort((a, b) => fits(b) - fits(a));
+  const card = all.find((c) => c.id === id);
+  return (
+    <div className="looks" ref={root}>
       <section className="lk-list" aria-label="All looks">
         <div className="lk-top">
           <Search value={query} onChange={setQuery} label={`Search ${all.length} looks`} />
@@ -120,7 +180,7 @@ export default function Looks({ ed, change, id, setId, onOpen, onDone }: { ed: E
         {rows.length ? (
           <Tiles label="Looks" className="lkgrid">
             {rows.map((c) => (
-              <button key={c.id} type="button" aria-pressed={c.id === card.id} onClick={() => setId(c.id)}>
+              <button key={c.id} type="button" aria-pressed={c.id === id} onClick={() => setId(c.id)}>
                 <span className="lk-pic"><LookPicture card={c} state={shown} frames={frames} width={270} />{needsCamera(c) && !placed.camera ? <em>Needs your camera</em> : null}</span>{c.recipe.name}
               </button>
             ))}
@@ -129,11 +189,11 @@ export default function Looks({ ed, change, id, setId, onOpen, onDone }: { ed: E
           <div className="none"><b>No looks match</b><p>Try story, stream or party.</p><button type="button" className="sec" onClick={() => setQuery('')}>Show every look</button></div>
         )}
         <div className="lk-more">
-          <p className="quiet">Shown on your clip at {stageClock(ed.playhead.get())}.{state.captions.lines.length ? '' : ' “Your words here” stands in for your captions.'}</p>
+          <p className="quiet">Shown on your clip at {stageClock(ed.playhead.get())}.</p>
           <button type="button" className="sec sm" title="Save your own templates, import them and fit their timing" onClick={() => ed.openProposal('templates')}><SuIcon name="folder" size={16} />Your templates</button>
         </div>
       </section>
-      <div className="lk-bar"><b>{card.recipe.name}{cuts ? <small>{plan!.text.split('. ')[0]}</small> : null}</b>{use}</div>
+      {card ? <Picked key={card.id} ed={ed} card={card} camera={Boolean(placed.camera)} change={change} onDone={onDone} /> : null}
     </div>
   );
 }

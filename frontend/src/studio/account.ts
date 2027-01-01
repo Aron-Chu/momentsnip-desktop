@@ -95,7 +95,7 @@ export const DELETE_STOPS: Record<string, string> = {
   several_workspaces: 'You’re in more than one workspace. Leave the others first, then come back.',
   shared_workspace: 'Other people use this workspace, and deleting your account would delete it. Hand it over or remove them first.',
   on_hold: 'Something in this account has to be kept for now, so it can’t be deleted yet.',
-  channels_connected: 'Disconnect your channels in Post first. That also ends Tiltup’s access at each site.',
+  channels_connected: 'Disconnect your channels first. They’re under Finish, in a clip’s editor. That also ends Tiltup’s access at each site.',
 };
 
 /* ---------- Who is signed in ---------- */

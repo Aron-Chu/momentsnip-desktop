@@ -8,6 +8,7 @@ import { renderCompositeFrame } from './canvasRenderer';
 import { EditRequestError, planPrompt } from './promptPlan';
 import type { Proposal } from './promptPlan';
 import { availableProvider, translateRequest, type Provider } from './promptModel';
+import { SourceVideo } from './SourceVideo';
 import './promptEdit.css';
 
 const exampleIcons = [
@@ -76,7 +77,7 @@ function Frame({ edit, original, sourceUrl, time, stickers }: {
     };
   }, [edit, original, sourceUrl, time, stickers]);
   return <>
-    <video hidden muted playsInline preload="auto" ref={video} src={sourceUrl} onError={() => setFailed(true)} />
+    <SourceVideo ref={video} src={sourceUrl} onError={() => setFailed(true)} />
     {original && <canvas hidden={failed} ref={comparison} role="img" aria-label="Original frame" />}
     <canvas hidden={failed} ref={canvas} role="img" aria-label={original ? 'Edited frame' : 'Frame preview'} />
     {failed && <span role="alert">Frame unavailable. Try a different time.</span>}

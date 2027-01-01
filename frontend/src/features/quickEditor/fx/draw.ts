@@ -118,6 +118,25 @@ function sharpInside(e: Env, blurPx: number, shape: (ctx: Ctx) => void): void {
   e.ctx.restore();
 }
 
+/**
+ * Draws shapes on a spare canvas and puts them down blurred, all in one go. The spare one is a little
+ * bigger than the picture, so a shape over the edge doesn't fade there.
+ */
+function softShapes(e: Env, blurPx: number, shapes: (ctx: Ctx) => void): void {
+  const k = e.ctx.canvas.width / e.w;
+  const room = blurPx * 3 * (e.u / 1080);
+  const layer = scratch('shapes', Math.ceil((e.w + room * 2) * k), Math.ceil((e.h + room * 2) * k));
+  if (!layer) return;
+  layer.ctx.save();
+  layer.ctx.scale(k, k);
+  layer.ctx.translate(room, room);
+  shapes(layer.ctx);
+  layer.ctx.restore();
+  e.ctx.filter = e.blur(blurPx);
+  e.ctx.drawImage(layer.canvas, -room, -room, layer.canvas.width / k, layer.canvas.height / k);
+  e.ctx.filter = 'none';
+}
+
 /** Gray, then two colors: `dark` lifts the shadows and `light` holds the highlights down. */
 function duotone(e: Env, dark: string, light: string): void {
   const still = e.copy();
@@ -445,18 +464,20 @@ const PICTURE: Record<string, Draw> = {
     const { ctx } = e;
     ctx.save();
     ctx.globalCompositeOperation = 'screen';
-    ctx.filter = e.blur(12);
-    for (let i = 0; i < 7; i += 1) {
-      const angle = -0.75 + i * 0.25 + Math.sin(e.t * 0.8 + i * 2) * 0.05;
-      const spread = 0.03 + noise(i + 40) * 0.05;
-      ctx.globalAlpha = clamp01(e.a * e.env * (0.35 + 0.35 * Math.sin(e.t * 1.6 + i * 1.7)));
-      ctx.fillStyle = '#ffe9bd';
-      ctx.beginPath();
-      ctx.moveTo(e.w * 0.62, -e.h * 0.08);
-      ctx.lineTo(e.w * 0.62 + Math.tan(angle - spread) * e.h * 1.2, e.h * 1.1);
-      ctx.lineTo(e.w * 0.62 + Math.tan(angle + spread) * e.h * 1.2, e.h * 1.1);
-      ctx.fill();
-    }
+    softShapes(e, 12, (rays) => {
+      rays.globalCompositeOperation = 'screen';
+      rays.fillStyle = '#ffe9bd';
+      for (let i = 0; i < 7; i += 1) {
+        const angle = -0.75 + i * 0.25 + Math.sin(e.t * 0.8 + i * 2) * 0.05;
+        const spread = 0.03 + noise(i + 40) * 0.05;
+        rays.globalAlpha = clamp01(e.a * e.env * (0.35 + 0.35 * Math.sin(e.t * 1.6 + i * 1.7)));
+        rays.beginPath();
+        rays.moveTo(e.w * 0.62, -e.h * 0.08);
+        rays.lineTo(e.w * 0.62 + Math.tan(angle - spread) * e.h * 1.2, e.h * 1.1);
+        rays.lineTo(e.w * 0.62 + Math.tan(angle + spread) * e.h * 1.2, e.h * 1.1);
+        rays.fill();
+      }
+    });
     ctx.restore();
   },
   party: (e) => {
@@ -623,21 +644,20 @@ const PICTURE: Record<string, Draw> = {
     ctx.restore();
   },
   burnt_edge: (e) => {
-    const { ctx, w, h, u } = e;
+    const { w, h, u } = e;
     fill(e, around(e, 0.4, 0.95, 'rgba(24,10,2,1)'), e.a * 1.4 * e.env);
-    ctx.save();
-    ctx.globalAlpha = clamp01(e.env);
-    ctx.filter = e.blur(10);
-    ctx.fillStyle = '#0d0502';
-    for (let i = 0; i < 46; i += 1) {
-      const along = noise(i + 60);
-      const r = u * (0.03 + noise(i + 160) * 0.07) * (0.6 + e.a * 0.6);
-      const side = i % 4;
-      ctx.beginPath();
-      ctx.arc(side === 0 ? 0 : side === 1 ? w : along * w, side === 2 ? 0 : side === 3 ? h : along * h, r, 0, TAU);
-      ctx.fill();
-    }
-    ctx.restore();
+    softShapes(e, 10, (burns) => {
+      burns.globalAlpha = clamp01(e.env);
+      burns.fillStyle = '#0d0502';
+      for (let i = 0; i < 46; i += 1) {
+        const along = noise(i + 60);
+        const r = u * (0.03 + noise(i + 160) * 0.07) * (0.6 + e.a * 0.6);
+        const side = i % 4;
+        burns.beginPath();
+        burns.arc(side === 0 ? 0 : side === 1 ? w : along * w, side === 2 ? 0 : side === 3 ? h : along * h, r, 0, TAU);
+        burns.fill();
+      }
+    });
   },
 
   mirror: (e) => {
@@ -1261,16 +1281,18 @@ type Placed = { type: string; fx?: string; start: number; duration: number; inte
 /**
  * Draws every library effect playing at `time`. 'picture' ones change the picture and run before text and
  * stickers; 'over' ones go on top of it. The canvas may be any size: the transform says how it maps to w × h.
+ * A 'picture' one that lasts the whole video (`total` seconds) is there from the first frame to the last.
  */
 export function drawFx(
   ctx: Ctx, w: number, h: number, effects: readonly Placed[], time: number, fps: number,
-  stage: 'picture' | 'over', highlight: string, filterScale = 1,
+  stage: 'picture' | 'over', highlight: string, filterScale = 1, total = Infinity,
 ): void {
   const table = stage === 'picture' ? PICTURE : OVER;
   for (const item of effects) {
     if (item.type !== 'fx' || !item.fx) continue;
     const draw = table[item.fx];
-    const t = time - item.start;
+    const whole = stage === 'picture' && item.start < 0.05 && item.start + item.duration > total - 0.05;
+    const t = whole ? Math.min(Math.max(0, time - item.start), item.duration) : time - item.start;
     if (!draw || t < 0 || t > item.duration || item.duration < 0.02) continue;
     const ramp = Math.min(0.35, item.duration / 3);
     const label = (item.label ?? fxSpec(item.fx)?.label ?? '').trim() || ' ';
@@ -1282,7 +1304,7 @@ export function drawFx(
       p: clamp01(t / item.duration),
       seconds: item.duration,
       a: clamp01(item.intensity),
-      env: clamp01(Math.min(1, t / ramp, (item.duration - t) / ramp)),
+      env: whole ? 1 : clamp01(Math.min(1, t / ramp, (item.duration - t) / ramp)),
       frame: Math.floor(time * fps + 1e-6),
       label,
       color: highlightOf(highlight),

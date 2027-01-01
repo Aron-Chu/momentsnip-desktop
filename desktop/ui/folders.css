@@ -35,11 +35,24 @@
 .ms-tree button.over :is(small,svg){color:inherit}
 .ms-tree .ms-hint{margin:0;padding:8px 10px;font-weight:700;color:var(--text-main)}
 .is-lifted{opacity:.45}
-.ms-ghost{position:fixed;top:-600px;left:0;display:grid;padding:14px;pointer-events:none}
+.ms-ghost{position:fixed;z-index:20;top:0;left:0;display:grid;padding:14px;transform-origin:20px 20px;pointer-events:none;filter:drop-shadow(0 14px 18px rgb(0 0 0/.45))}
+/* While something is held: the hand, the places it can go, and nothing else reacting. */
+.ms-carrying,.ms-carrying *{cursor:grabbing!important;user-select:none}
+.ms-carrying [data-folder-card]{pointer-events:none}
+.ms-tree h3.ms-auto~h3.ms-auto{margin-top:4px;padding-top:8px;border-top:0}
+.ms-library .ms-tree .ms-auto button{min-height:36px;font-weight:600}
+.ms-tree.lifting .ms-auto{opacity:.4}
+.ms-tree.lifting :not(.ms-auto)>[data-folder]:not(.over){outline:1.5px dashed var(--ms-text-3,#8f868b);outline-offset:-2px}
+.ms-tree.lifting button[data-folder]{transition:scale 260ms var(--ms-spring,ease-out)}
+.ms-tree.lifting button[data-folder].over{scale:1.04}
+@media(prefers-reduced-motion:reduce){.ms-tree.lifting button[data-folder]{transition:none}.ms-tree.lifting button[data-folder].over{scale:1}}
 .ms-ghost canvas{grid-area:1/1;width:144px;height:81px;border-radius:10px;border:2px solid var(--ms-paper,#faf9f4);background:var(--ms-well,#3a3035)}
 .ms-ghost canvas:nth-last-of-type(2){transform:rotate(-5deg)}
 .ms-ghost canvas:nth-last-of-type(3){transform:rotate(6deg)}
 .ms-ghost b{grid-area:1/1;place-self:start end;z-index:1;margin:-10px;min-width:30px;padding:5px 9px;border-radius:15px;text-align:center;font:800 15px/20px var(--brand,system-ui);background:var(--ms-paper,#faf9f4);color:var(--ms-on-paper,#241c21)}
+/* Over the folders it shrinks and hangs below the hand. */
+.ms-ghost.aside{scale:.5;transform:translate(28px,36px)}
+@media(prefers-reduced-motion:no-preference){.ms-ghost{transition:scale 160ms ease-out,transform 160ms ease-out}.ms-ghost.going{transition:none}}
 .ms-ghost-folder{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:9px;font:750 14px/1.3 var(--ui,system-ui);background:var(--ms-paper,#faf9f4);color:var(--ms-on-paper,#241c21)}
 .ms-ghost-folder svg{width:18px;height:18px}
 .ms-lasso{position:fixed;z-index:5;pointer-events:none;border:1.5px solid var(--ms-lime,#e8ff5a);border-radius:4px;background:rgb(232 255 90/.12)}
@@ -60,14 +73,14 @@
 .ms-folder-dialog{width:min(416px,calc(100vw - 32px));padding:24px;background:var(--paper-base);color:var(--text-main);border-radius:16px}
 .ms-folder-dialog h2{font-size:22px;font-weight:800;margin:0 0 20px;line-height:1.2}
 .ms-folder-dialog form label{display:grid;gap:6px;font-size:14px;color:var(--text-note);margin:10px 0;overflow-wrap:anywhere}
-.ms-folder-dialog label.ms-move{display:flex;align-items:center;gap:8px}
-.ms-folder-dialog label.ms-move input{width:18px;height:18px;flex-shrink:0;accent-color:var(--text-main)}
+.ms-folder-dialog label.ms-move{position:relative;display:flex;align-items:center;gap:10px;min-height:36px;color:var(--text-main);cursor:pointer}
+.ms-folder-dialog label.ms-move input:not(.stubbox){width:18px;height:18px;flex-shrink:0;accent-color:var(--text-main)}
 .ms-folder-dialog :is(input[type=text],select){display:block;width:100%;height:44px;min-width:0;background:var(--paper-tint);color:var(--text-main);border:1px solid currentColor;border-radius:9px;padding:0 10px;font:inherit;font-size:16px}
 .ms-folder-dialog option{background:var(--paper-base);color:var(--text-main)}
 .ms-folder-dialog p,.ms-folder-dialog [role=alert]{font-size:14px;line-height:1.5;margin:12px 0;color:var(--text-note);overflow-wrap:anywhere}
 .ms-folder-dialog [role=alert]:not(:empty){font-weight:800;color:var(--text-main)}
 .ms-folder-dialog .ms-submit{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px}
-@media(max-width:940px){
+@media(max-width:1080px){
   .ms-library{grid-template-columns:minmax(0,1fr);gap:14px}
   .ms-tree{position:static;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
   .ms-tree nav{grid-column:1/-1;grid-row:2;max-height:38dvh;margin-block:2px}
@@ -76,11 +89,11 @@
   .ms-tree .ms-picker svg:last-child{margin-left:auto}
   .ms-tree.expanded .ms-picker svg:last-child{transform:rotate(180deg)}
   .ms-bulk{top:0}
-  /* Dragging in a narrow window: the folders rise from the bottom edge, where the pointer can reach. */
-  .ms-tree.lifting{position:fixed!important;inset:auto 0 0;z-index:9;display:block;padding:12px 16px 16px;border-radius:16px 16px 0 0;border-top:1px solid var(--text-edge);background:var(--paper-base);box-shadow:0 -18px 40px -18px #000}
-  .ms-tree.lifting nav{display:block;max-height:42dvh}
-  .ms-tree.lifting .ms-hint{min-height:3.2em}
-  .ms-tree.lifting :is(.ms-picker,.ms-rename){display:none!important}
+  /* Dragging while the folder button is out of sight: the folders rise from the bottom edge, where the pointer can reach. */
+  .ms-tree.lifting:not(.staying){position:fixed!important;inset:auto 0 0;z-index:9;display:block;padding:12px 16px 16px;border-radius:16px 16px 0 0;border-top:1px solid var(--text-edge);background:var(--paper-base);box-shadow:0 -18px 40px -18px #000}
+  .ms-tree.lifting:not(.staying) nav{display:block;max-height:42dvh}
+  .ms-tree.lifting:not(.staying) .ms-hint{min-height:3.2em}
+  .ms-tree.lifting:not(.staying) :is(.ms-picker,.ms-rename){display:none!important}
 }
 @media(max-width:580px){
   .ms-folder-dialog{padding:18px}

@@ -3,3 +3,4 @@ frontend/dist*/
 *.log
 .env*
 __pycache__/
+*.tsbuildinfo

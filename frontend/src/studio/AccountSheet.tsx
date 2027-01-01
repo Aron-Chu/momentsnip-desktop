@@ -92,7 +92,7 @@ function SignedOut({ left, onEdits }: { left: boolean; onEdits: () => void }) {
     <>
       {left ? (
         <div className="acct-left"><p>Your edits stay in this browser. On a shared computer, delete them too.</p>
-          <button type="button" className="sec" onClick={onEdits}>See saved edits</button></div>
+          <button type="button" className="sec" onClick={onEdits}>See your edits</button></div>
       ) : (
         <p className="lead">You don’t need an account to edit. {postingBuilt ? 'Signing in lets you connect your own channels and post from here.' : 'An account is for posting to your own channels from Tiltup, which isn’t switched on here yet.'} Signing in uploads nothing.</p>
       )}
@@ -176,7 +176,7 @@ function Ways({ me }: { me: Me }) {
   );
 }
 
-function Browsers({ onOut, setProblem }: { onOut: () => void; setProblem: (text: string) => void }) {
+export function Browsers({ onOut, setProblem }: { onOut: () => void; setProblem: (text: string) => void }) {
   const [others, setOthers] = useState<{ count: number; last: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const here = useRef<HTMLButtonElement>(null);
@@ -246,7 +246,7 @@ function Delete({ me, onDone, onPost, onBack }: { me: Me; onDone: () => void; on
       ) : null}
       {problem ? <p role="alert" className="bad">{problem}</p> : null}
       <div className="row">
-        {plan?.reason === 'channels_connected' ? <button type="button" className="sec" onClick={onPost}>Go to Post</button> : null}
+        {plan?.reason === 'channels_connected' ? <button type="button" className="sec" onClick={onPost}>Go to your channels</button> : null}
         <button type="button" className="su-tb" onClick={onBack}>Keep my account</button>
       </div>
     </section>

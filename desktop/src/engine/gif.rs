@@ -2,6 +2,7 @@
 use super::*;
 
 pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_PIXELS: u64 = 25_000_000;
 const FAILED: &str = "Couldn’t make this GIF. Try a shorter section or another video.";
 /// How long one pass through the picture may last once the speed is applied.
 const LONGEST_MS: u64 = 30_000;
@@ -289,6 +290,53 @@ fn make(
         width,
         height,
         duration_ms,
+    })
+}
+
+/// Check a GIF the person picked for the library, which shows the file itself.
+pub fn inspect(path: &Path) -> Result<MediaInfo> {
+    const ERROR: &str = "Couldn’t read this GIF. Try a finished file.";
+    let mut head = [0; 6];
+    let mut file = fs::File::open(path).map_err(|_| ERROR)?;
+    if file.metadata().map_err(|_| ERROR)?.len() > MAX_BYTES {
+        return Err("This GIF is over 64 MB, which is too large for the library.".into());
+    }
+    file.read_exact(&mut head).map_err(|_| ERROR)?;
+    if &head != b"GIF89a" {
+        return Err(ERROR.into());
+    }
+    let mut cmd = tool("ffprobe")?;
+    cmd.args(["-select_streams", "v:0", "-show_entries"]);
+    cmd.args(["stream=width,height:format=duration", "-of", "json"]);
+    cmd.args(["-protocol_whitelist", "file", "-f", "gif", "-i"]);
+    cmd.arg(path);
+    let data = run(&mut cmd, &AtomicBool::new(false), 60, |_| Ok(()), ERROR)?;
+    let value: serde_json::Value = serde_json::from_slice(&data).map_err(|_| ERROR)?;
+    let edge = |name: &str| {
+        value["streams"][0][name]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0)
+    };
+    let (width, height) = (edge("width").ok_or(ERROR)?, edge("height").ok_or(ERROR)?);
+    // The library shows the file itself, and every frame of it takes its full size in memory.
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err("This GIF is too large to show. Make it smaller, then add it.".into());
+    }
+    let seconds = value["format"]["duration"]
+        .as_str()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|s| s.is_finite() && (0.0..1e6).contains(s))
+        .unwrap_or(0.);
+    Ok(MediaInfo {
+        // A GIF of one picture has no length of its own.
+        duration_ms: ((seconds * 1000.).round() as u64).max(1),
+        width,
+        height,
+        plays: true,
+        shows: true,
+        heard: true,
+        ..Default::default()
     })
 }
 

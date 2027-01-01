@@ -4,7 +4,7 @@ import re
 import sys
 import zipfile
 
-GUIDES = ("START-HERE.md", "README.md", "LOCAL-MCP.md")
+GUIDES = ("START-HERE.md", "README.md", "LOCAL-MCP.md", "PRIVACY.md")
 # Named so people can recognise them, and not part of the app.
 OUTSIDE = {"ffmpeg.exe", "ffprobe.exe", "yt-dlp.exe", "node.exe"}
 KINDS = ".md .txt .exe .dll .ps1 .cmd .html .ico .json .zip .py .cjs".split()

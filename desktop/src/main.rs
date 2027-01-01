@@ -13,6 +13,7 @@ mod instance;
 mod library;
 mod local_edit;
 mod outside;
+mod phone;
 mod playback;
 mod sample_pack;
 mod shelf;
@@ -20,6 +21,48 @@ mod starter;
 
 /// What the trimmer opens, from the file dialog or a drop.
 const VIDEOS: &[&str] = &["mp4", "mov", "m4v", "mkv", "avi", "webm"];
+
+/// How big a window's inside may be so its frame stays on the usable part of the screen.
+fn fitted(area: (u32, u32), outer: (u32, u32), inner: (u32, u32)) -> (u32, u32) {
+    let side = |area: u32, outer: u32, inner: u32| {
+        inner.min(area.saturating_sub(outer.saturating_sub(inner)))
+    };
+    (
+        side(area.0, outer.0, inner.0),
+        side(area.1, outer.1, inner.1),
+    )
+}
+
+/// A small laptop with large text has less room than a window asks for. Without this
+/// its bottom row starts under the taskbar.
+fn fit(window: &WebviewWindow) {
+    let (Ok(Some(screen)), Ok(outer), Ok(inner)) = (
+        window.current_monitor(),
+        window.outer_size(),
+        window.inner_size(),
+    ) else {
+        return;
+    };
+    let area = screen.work_area();
+    let size = fitted(
+        (area.size.width, area.size.height),
+        (outer.width, outer.height),
+        (inner.width, inner.height),
+    );
+    if size == (inner.width, inner.height) {
+        return;
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(size.0, size.1));
+    let frame = (
+        size.0 + outer.width.saturating_sub(inner.width),
+        size.1 + outer.height.saturating_sub(inner.height),
+    );
+    let middle = |from: i32, room: u32, used: u32| from + (room.saturating_sub(used) / 2) as i32;
+    let _ = window.set_position(tauri::PhysicalPosition::new(
+        middle(area.position.x, area.size.width, frame.0),
+        middle(area.position.y, area.size.height, frame.1),
+    ));
+}
 
 #[cfg(windows)]
 fn blend_caption(window: &WebviewWindow) {
@@ -88,12 +131,14 @@ use tauri::{
 
 #[derive(Default)]
 struct Session {
-    // Paths only come from the native pickers. IPC takes no paths or commands.
+    // Only native code names a path. WebView IPC takes no paths or commands.
     input: Option<PathBuf>,
     // Normalized recordings live in a temporary directory. Neither picker
     // may suggest publishing a finished file beside the temporary copy.
     original: Option<PathBuf>,
     _library_pin: Option<std::fs::File>,
+    // The saved clip and each containing directory remain pinned through Resume.
+    chrome_pins: Vec<std::fs::File>,
     recording: Option<engine::scratch::Staging>,
     media: MediaInfo,
     // The light copy of the part now playing, and a way to stop making the next.
@@ -109,20 +154,151 @@ struct Session {
     editor_closed: Option<Channel<()>>,
     exported: Option<PathBuf>,
     last_export: Option<shelf::Export>,
+    // The last part cut from the open video, so the next one can go beside it.
+    last_part: Option<PathBuf>,
+    // The site the open video came from, when that is known.
+    site: Option<&'static str>,
     cancel: Option<Arc<AtomicBool>>,
     // Asks in the window before closing stops a save.
     closing: Option<Channel<()>>,
+    // The trim screen holds a cut nobody saved, so closing asks first.
+    unsaved_cut: bool,
     // Reading a link saves nothing, so a newer one simply replaces it.
     look: Option<Arc<AtomicBool>>,
     // The last link that was read, and its title for the save window.
     found: Option<(String, String)>,
     picking: bool,
-    pending: Option<bridge::Selection>,
-    receiver: Option<Channel<(u64, bridge::Selection)>>,
-    response: Option<(u64, std::sync::mpsc::Sender<bool>)>,
+    pending: Option<bridge::Request>,
+    waiting_clip: Option<(u64, bridge::SavedClip)>,
+    /// The clip from Chrome that is open now, to know it again when Chrome sends it once more.
+    from_chrome: Option<bridge::SavedClip>,
+    /// Stops reading the small picture for a question that has gone.
+    picture: Option<Arc<AtomicBool>>,
+    receiver: Option<Channel<(u64, bridge::Review)>>,
+    response: Option<(u64, std::sync::mpsc::Sender<bridge::Answer>)>,
+    /// The clip the person is choosing about. Chrome no longer waits for it.
+    held: Option<u64>,
+    /// What came of the last clips from Chrome, by request and the ticket Chrome gave it.
+    /// `Busy` is one that hasn't been decided yet.
+    fates: std::collections::VecDeque<(u64, String, bridge::Answer)>,
 }
 
 impl Session {
+    /// The title of this link, if it was read last.
+    fn title_of(&self, url: &str) -> String {
+        self.found
+            .as_ref()
+            .filter(|(found, _)| found == url)
+            .map(|(_, title)| title.clone())
+            .unwrap_or_default()
+    }
+    fn review(&mut self, id: u64, request: bridge::Request) -> bridge::Review {
+        match request {
+            bridge::Request::Link(link) => bridge::Review::Link(link),
+            bridge::Request::Saved(clip) => {
+                // The latest clip is the one that waits.
+                self.unanswered();
+                self.drop_picture();
+                if let Some(ticket) = clip.ticket() {
+                    self.fates
+                        .push_back((id, ticket.to_owned(), bridge::Answer::Busy));
+                    if self.fates.len() > 64 {
+                        self.fates.pop_front();
+                    }
+                }
+                let review = bridge::Review::Saved {
+                    version: 2,
+                    name: clip.name(),
+                    same: self
+                        .from_chrome
+                        .as_ref()
+                        .is_some_and(|open| open.same_file(&clip)),
+                };
+                self.waiting_clip = Some((id, clip));
+                review
+            }
+        }
+    }
+
+    /// What came of the clip with this ticket. `No` covers one this window never saw.
+    fn fate(&self, ticket: &str) -> bridge::Answer {
+        if let Some(bridge::Request::Saved(clip)) = &self.pending
+            && clip.ticket() == Some(ticket)
+        {
+            return bridge::Answer::Busy;
+        }
+        self.fates
+            .iter()
+            .rfind(|(_, known, _)| known == ticket)
+            .map_or(bridge::Answer::No, |(.., answer)| *answer)
+    }
+
+    /// An outcome is final. An opened clip never becomes one to send again.
+    fn settle(&mut self, id: u64, outcome: bridge::Answer) {
+        use bridge::Answer::{Busy, Waiting};
+        for (_, _, answer) in self
+            .fates
+            .iter_mut()
+            .filter(|(known, _, answer)| *known == id && matches!(answer, Busy | Waiting))
+        {
+            *answer = outcome;
+        }
+    }
+
+    /// Nobody will answer about these any more.
+    fn unanswered(&mut self) {
+        use bridge::Answer::{Busy, No, Waiting};
+        for (.., answer) in &mut self.fates {
+            if matches!(answer, Busy | Waiting) {
+                *answer = No;
+            }
+        }
+    }
+
+    fn take_clip(&mut self, id: u64) -> Result<bridge::SavedClip, String> {
+        self.drop_picture();
+        self.waiting_clip
+            .take_if(|(pending, _)| *pending == id)
+            .map(|(_, clip)| clip)
+            .ok_or_else(|| "That clip is no longer waiting. Send it again from Chrome.".into())
+    }
+
+    fn drop_picture(&mut self) {
+        if let Some(stop) = self.picture.take() {
+            stop.store(true, Ordering::Release);
+        }
+    }
+
+    /// The window answers once while Chrome waits. A second no, about a clip that
+    /// was held, means the person kept what they had open.
+    fn answered(&mut self, id: u64, accepted: bool, why: Option<&str>) {
+        let answer = match (accepted, why) {
+            (true, _) => bridge::Answer::Opened,
+            (_, Some("waiting")) => bridge::Answer::Waiting,
+            (_, Some("busy")) => bridge::Answer::Busy,
+            _ => bridge::Answer::No,
+        };
+        if let Some((_, result)) = self.response.take_if(|(ticket, _)| *ticket == id) {
+            if answer == bridge::Answer::Waiting {
+                self.held = Some(id);
+            }
+            // Busy here is a refusal, so the clip is one to send again.
+            self.settle(
+                id,
+                if answer == bridge::Answer::Busy {
+                    bridge::Answer::No
+                } else {
+                    answer
+                },
+            );
+            let _ = result.send(answer);
+        } else if !accepted && self.held.take_if(|held| *held == id).is_some() {
+            self.settle(id, bridge::Answer::Kept);
+            self.drop_picture();
+            self.waiting_clip.take_if(|(ticket, _)| *ticket == id);
+        }
+    }
+
     /// A new save replaces the last one, but only after a name is chosen.
     /// Closing the save window leaves the last receipt working.
     fn forget_receipt(&mut self) {
@@ -158,6 +334,8 @@ struct Source {
     copies: bool,
     hdr: bool,
     format: Option<&'static str>,
+    /// The name to show for the sound.
+    sound: Option<&'static str>,
 }
 
 impl Source {
@@ -178,6 +356,7 @@ impl Source {
             copies: info.copies,
             hdr: info.hdr,
             format: info.format,
+            sound: info.sound,
         }
     }
 }
@@ -195,31 +374,46 @@ async fn choose(
     window: WebviewWindow,
     state: State<'_, Shared>,
     shelf: State<'_, shelf::Shelf>,
-    drops: State<'_, dropped::Dropped>,
+    chrome_id: Option<u64>,
     selection_end: Option<u64>,
     library_id: Option<String>,
     dropped: Option<bool>,
+    chosen: Channel<()>,
 ) -> Result<Option<Source>, String> {
     main_only(&window)?;
-    let here = dropped.unwrap_or(false).then(|| drops.take());
+    let here = dropped
+        .unwrap_or(false)
+        .then(|| window.state::<dropped::Dropped>().take());
     let remembered = library_id
         .map(|id| shelf.catalog(&window).map(|catalog| (catalog, id)))
         .transpose()?;
-    {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let chrome = {
         let mut session = lock(&state);
         if session.picking || session.cancel.is_some() {
             return Err("Wait for the current save to finish, or cancel it.".into());
         }
+        let clip = chrome_id.map(|id| session.take_clip(id)).transpose()?;
         session.picking = true;
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    lock(&state).cancel = Some(cancel.clone());
+        session.cancel = Some(cancel.clone());
+        clip
+    };
+    let from_chrome = chrome.clone();
+    let app = window.app_handle().clone();
     let picked = worker(move || {
-        let (path, pin) = if let Some((catalog, id)) = remembered {
+        let mut pins = Vec::new();
+        let mut site = None;
+        let (path, pin) = if let Some(clip) = chrome {
+            site = clip.site();
+            let (path, held) = clip.open(&cancel)?;
+            pins = held;
+            (path, None)
+        } else if let Some((catalog, id)) = remembered {
             let (entry, path, pin) = catalog.open(&id)?;
             if entry.kind != "video" {
                 return Err("Only a video can be trimmed. Choose one from your library.".into());
             }
+            site = catalog.site(&id);
             (path, Some(pin))
         } else if let Some(paths) = here {
             let Some(path) = paths.into_iter().next() else {
@@ -239,6 +433,8 @@ async fn choose(
             else {
                 return Ok(None);
             };
+            // Windows checks FFmpeg the first time it runs, which takes seconds. Say what's going on.
+            let _ = chosen.send(());
             (path, None)
         };
         let (input, recording) = engine::prepare_input(&path, &cancel)?;
@@ -246,26 +442,57 @@ async fn choose(
         if selection_end.is_some_and(|end| end > media.duration_ms) {
             return Err("That file is shorter than your selection. Open the same video, or change the end time.".into());
         }
-        Ok(Some((Source::new(&path, media.clone()), media, input, recording, path, pin)))
+        if cancel.load(Ordering::Relaxed) { return Err("Cancelled".into()); }
+        Ok(Some((Source::new(&path, media.clone()), media, input, recording, path, pin, pins, site)))
     })
     .await;
     let mut session = lock(&state);
     session.picking = false;
     session.cancel = None;
-    Ok(
-        picked?.map(|(info, media, path, recording, original, pin)| {
+    if let Some(id) = chrome_id.filter(|id| *id != 0)
+        && !session
+            .response
+            .as_ref()
+            .is_some_and(|(ticket, _)| *ticket == id)
+        && session.held.take_if(|held| *held == id).is_none()
+    {
+        session.settle(id, bridge::Answer::No);
+        return Err("Chrome stopped waiting. Send the clip again.".into());
+    }
+    if let Some(id) = chrome_id {
+        session.settle(
+            id,
+            if matches!(picked, Ok(Some(_))) {
+                bridge::Answer::Opened
+            } else {
+                bridge::Answer::No
+            },
+        );
+    }
+    Ok(picked?.map(
+        |(info, media, path, recording, original, pin, pins, site)| {
+            // A recording has no length until it is saved, so the library can't hold it.
+            if recording.is_none()
+                && let Some(held) = pins.last()
+            {
+                shelf::keep_from_chrome(&app, &original, &media, held, site);
+            }
             session.drop_part();
             session.input = Some(path);
             session.media = media;
             session.original = Some(original);
             session._library_pin = pin;
+            session.chrome_pins = pins;
+            session.from_chrome = from_chrome;
             session.recording = recording;
             session.exported = None;
             session.last_export = None;
+            session.last_part = None;
+            session.site = site;
             session.saved = None;
             info
-        }),
-    )
+        },
+    ))
 }
 
 #[tauri::command]
@@ -303,12 +530,13 @@ async fn save_clip(
     precise: bool,
     compact: Option<bool>,
     finish: Option<engine::Finish>,
+    beside: Option<bool>,
     updates: Channel<f32>,
 ) -> Result<Option<Source>, String> {
     main_only(&window)?;
     let finish = finish.unwrap_or_default();
     let cancel = Arc::new(AtomicBool::new(false));
-    let (input, original) = {
+    let (input, original, last) = {
         let mut session = lock(&state);
         if session.picking || session.cancel.is_some() {
             return Err("Wait for the current save to finish, or cancel it.".into());
@@ -316,30 +544,32 @@ async fn save_clip(
         let input = session.input.clone().ok_or("Open a video first.")?;
         let original = session.original.clone().ok_or("Open a video first.")?;
         session.cancel = Some(cancel.clone());
-        (input, original)
+        let last = beside.unwrap_or(false).then(|| session.last_part.clone());
+        (input, original, last.flatten())
     };
     let shared = state.inner().clone();
     let result = worker(move || {
         let compact = compact.unwrap_or(false);
         let suffix = if compact { "compact" } else { "clip" };
         let ending = finish.ending();
-        let name = format!(
-            "{}-{suffix}.{ending}",
-            original.file_stem().unwrap_or_default().to_string_lossy()
-        );
+        let next = last.and_then(|last| next_part(&last, ending));
+        let folder = original.parent().ok_or("Choose a different folder.")?;
+        let stem = original.file_stem().unwrap_or_default().to_string_lossy();
+        let name = free_name(folder, &format!("{stem}-{suffix}"), ending);
         let filter = if ending == "webm" {
             "WebM video"
         } else {
             "MP4 video"
         };
-        let Some(mut output) = FileDialog::new()
-            .set_parent(&window)
-            .set_title("Save clip as")
-            .add_filter(filter, &[ending])
-            .set_file_name(name)
-            .set_directory(original.parent().ok_or("Choose a different folder.")?)
-            .save_file()
-        else {
+        let Some(mut output) = next.or_else(|| {
+            FileDialog::new()
+                .set_parent(&window)
+                .set_title("Save clip as")
+                .add_filter(filter, &[ending])
+                .set_file_name(name)
+                .set_directory(folder)
+                .save_file()
+        }) else {
             return Ok(None);
         };
         if output.extension().is_none() {
@@ -372,12 +602,55 @@ async fn save_clip(
     let mut session = lock(&state);
     session.cancel = None;
     Ok(result?.map(|(info, path, verified)| {
-        session.last_export = shelf::Export::new(&path, &info, &verified);
+        session.last_export = shelf::Export::new(&path, &info, &verified, session.site);
+        session.last_part = Some(path.clone());
         // Tiltup opens the MP4s made here, and nothing else.
         session.saved = (finish.ending() == "mp4").then(|| handoff::Saved::pin(&path, verified));
         session.exported = Some(path);
         info
     }))
+}
+
+/// The first name nothing in the folder has: "goal-clip.mp4", then "goal-clip 2.mp4".
+pub(crate) fn free_name(folder: &std::path::Path, stem: &str, ending: &str) -> String {
+    let plain = format!("{stem}.{ending}");
+    std::iter::once(plain.clone())
+        .chain((2..100).map(|n| format!("{stem} {n}.{ending}")))
+        .find(|name| !folder.join(name).exists())
+        .unwrap_or(plain)
+}
+
+/// Where the next part goes: the folder of the last one, under its name and the next number
+/// nothing there has. No folder, or no number left, means asking again. The file is still only
+/// ever made new: a name taken in the meantime stops the save.
+pub(crate) fn next_part(last: &std::path::Path, ending: &str) -> Option<PathBuf> {
+    let folder = last.parent().filter(|folder| folder.is_dir())?;
+    let stem = last.file_stem()?.to_str()?;
+    // "goal 2" is followed by "goal 3", and so is a "goal 2" somebody typed.
+    let (name, number) = stem
+        .rsplit_once(' ')
+        .and_then(|(name, n)| {
+            Some((
+                name,
+                n.parse::<u16>().ok().filter(|n| (1..1000).contains(n))?,
+            ))
+        })
+        .filter(|(name, _)| !name.trim().is_empty())
+        .unwrap_or((stem, 1));
+    (number + 1..=9999)
+        .map(|n| folder.join(format!("{name} {n}.{ending}")))
+        .find(|path| path.symlink_metadata().is_err())
+}
+
+/// A link has no folder of its own, so its file starts beside the last one saved.
+fn beside_last(state: &Shared, dialog: FileDialog, stem: &str, ending: &str) -> FileDialog {
+    let last = lock(state).exported.clone();
+    match last.as_deref().and_then(|path| path.parent()) {
+        Some(folder) if folder.is_dir() => dialog
+            .set_directory(folder)
+            .set_file_name(free_name(folder, stem, ending)),
+        _ => dialog.set_file_name(format!("{stem}.{ending}")),
+    }
 }
 
 /// Why a link failed, and which button can help. See `online::next_step`.
@@ -409,16 +682,18 @@ async fn save_online(
     updates: Channel<String>,
 ) -> Result<Option<Source>, Refused> {
     main_only(&window)?;
-    let id = engine::online::parse(&link)?.name;
+    let video = engine::online::parse(&link)?;
+    let site = library::site_of(&video.url);
     engine::online::range(start, end)?;
     let cancel = Arc::new(AtomicBool::new(false));
-    {
+    let title = {
         let mut session = lock(&state);
         if session.picking || session.cancel.is_some() {
             return Err("Wait for the current save to finish, or cancel it.".into());
         }
         session.cancel = Some(cancel.clone());
-    }
+        session.title_of(&video.url)
+    };
     let shared = state.inner().clone();
     let result = worker(move || {
         engine::online::tools_ready()?;
@@ -426,13 +701,13 @@ async fn save_online(
             return Ok(None);
         }
         let _ = updates.send("choose".into());
-        let Some(mut output) = FileDialog::new()
+        let name = fetch::file_name(&title, &video.name);
+        let stem = format!("{name} {}-{}", clock(start), clock(end));
+        let dialog = FileDialog::new()
             .set_parent(&window)
             .set_title("Save clip as")
-            .add_filter("MP4 video", &["mp4"])
-            .set_file_name(format!("{id}-{}-{}.mp4", clock(start), clock(end)))
-            .save_file()
-        else {
+            .add_filter("MP4 video", &["mp4"]);
+        let Some(mut output) = beside_last(&shared, dialog, &stem, "mp4").save_file() else {
             return Ok(None);
         };
         if output.extension().is_none() {
@@ -457,7 +732,7 @@ async fn save_online(
     let mut session = lock(&state);
     session.cancel = None;
     Ok(result?.map(|(info, path, verified)| {
-        session.last_export = shelf::Export::new(&path, &info, &verified);
+        session.last_export = shelf::Export::new(&path, &info, &verified, site);
         session.saved = Some(handoff::Saved::pin(&path, verified));
         session.exported = Some(path);
         info
@@ -528,6 +803,7 @@ async fn download(
 ) -> Result<Option<Source>, Refused> {
     main_only(&window)?;
     let video = engine::online::parse(&link)?;
+    let site = library::site_of(&video.url);
     let cancel = Arc::new(AtomicBool::new(false));
     let title = {
         let mut session = lock(&state);
@@ -538,12 +814,7 @@ async fn download(
             look.store(true, Ordering::Release);
         }
         session.cancel = Some(cancel.clone());
-        session
-            .found
-            .as_ref()
-            .filter(|(url, _)| *url == video.url)
-            .map(|(_, title)| title.clone())
-            .unwrap_or_default()
+        session.title_of(&video.url)
     };
     let shared = state.inner().clone();
     let result = worker(move || {
@@ -557,7 +828,7 @@ async fn download(
         if want == fetch::Want::Small {
             name += " smaller";
         }
-        let Some(mut output) = FileDialog::new()
+        let dialog = FileDialog::new()
             .set_parent(&window)
             .set_title(if want.is_sound() {
                 "Save sound as"
@@ -571,10 +842,8 @@ async fn download(
                     _ => "MP4 video",
                 },
                 &[kind],
-            )
-            .set_file_name(format!("{name}.{kind}"))
-            .save_file()
-        else {
+            );
+        let Some(mut output) = beside_last(&shared, dialog, &name, kind).save_file() else {
             return Ok(None);
         };
         // A title can hold a full stop, so never replace what follows it.
@@ -600,7 +869,7 @@ async fn download(
     let mut session = lock(&state);
     session.cancel = None;
     Ok(result?.map(|(info, path, verified)| {
-        session.last_export = shelf::Export::new(&path, &info, &verified);
+        session.last_export = shelf::Export::new(&path, &info, &verified, site);
         // Tiltup edits video. Sound is never offered to it.
         session.saved = (!want.is_sound()).then(|| handoff::Saved::pin(&path, verified));
         session.exported = Some(path);
@@ -663,6 +932,7 @@ struct Setup {
     ytdlp_version: Option<String>,
     node: &'static str,
     node_major: Option<u32>,
+    version: &'static str,
     /// What Set up would get, and how much each one is to download.
     wanted: Vec<(&'static str, u64)>,
 }
@@ -702,6 +972,7 @@ async fn setup_status(window: WebviewWindow, probe: Option<bool>) -> Result<Setu
             ytdlp_version,
             node,
             node_major,
+            version: env!("CARGO_PKG_VERSION"),
             wanted: engine::setup::wanted(false)
                 .iter()
                 .map(|tool| (tool.id, tool.bytes))
@@ -711,16 +982,18 @@ async fn setup_status(window: WebviewWindow, probe: Option<bool>) -> Result<Setu
     .await
 }
 
-/// Gets every tool that is missing. The window sends no address, name or path.
+/// Gets the tools that are missing: FFmpeg alone, or the ones links need too.
+/// The window sends no address, name or path.
 #[tauri::command]
 async fn set_up_tools(
     window: WebviewWindow,
     state: State<'_, Shared>,
+    links: bool,
     updates: Channel<engine::setup::Step>,
 ) -> Result<(), String> {
     main_only(&window)?;
     alone(&state, move |cancel| {
-        engine::setup::set_up(cancel, |step| {
+        engine::setup::set_up(links, cancel, |step| {
             let _ = updates.send(step);
         })
     })
@@ -790,6 +1063,13 @@ fn watch_close(
     Ok(())
 }
 
+#[tauri::command]
+fn unsaved_cut(window: WebviewWindow, state: State<'_, Shared>, held: bool) {
+    if main_only(&window).is_ok() {
+        lock(&state).unsaved_cut = held;
+    }
+}
+
 /// Stops the work, lets it clear its temporary files, then closes the window.
 #[tauri::command]
 async fn close_now(window: WebviewWindow, state: State<'_, Shared>) -> Result<(), String> {
@@ -837,15 +1117,32 @@ fn reveal_tools(window: WebviewWindow) -> Result<(), String> {
 fn take_selection(
     window: WebviewWindow,
     state: State<'_, Shared>,
-) -> Result<Option<bridge::Selection>, String> {
+) -> Result<Option<bridge::Review>, String> {
     main_only(&window)?;
-    Ok(lock(&state).pending.take())
+    let mut session = lock(&state);
+    Ok(session
+        .pending
+        .take()
+        .map(|request| session.review(0, request)))
 }
 
 #[tauri::command]
-fn selection_displayed(window: WebviewWindow, accepted: bool) -> Result<(), String> {
+fn selection_displayed(
+    window: WebviewWindow,
+    state: State<'_, Shared>,
+    accepted: bool,
+) -> Result<(), String> {
     main_only(&window)?;
-    bridge::acknowledge(accepted);
+    let answer = if accepted {
+        bridge::Answer::Opened
+    } else {
+        bridge::Answer::No
+    };
+    let mut session = lock(&state);
+    session.waiting_clip.take_if(|(id, _)| *id == 0);
+    session.settle(0, answer);
+    drop(session);
+    bridge::acknowledge(answer);
     Ok(())
 }
 
@@ -853,7 +1150,7 @@ fn selection_displayed(window: WebviewWindow, accepted: bool) -> Result<(), Stri
 fn receive_selections(
     window: WebviewWindow,
     state: State<'_, Shared>,
-    receiver: Channel<(u64, bridge::Selection)>,
+    receiver: Channel<(u64, bridge::Review)>,
 ) -> Result<(), String> {
     main_only(&window)?;
     lock(&state).receiver = Some(receiver);
@@ -866,13 +1163,47 @@ fn selection_result(
     state: State<'_, Shared>,
     id: u64,
     accepted: bool,
+    why: Option<String>,
 ) -> Result<(), String> {
     main_only(&window)?;
-    let mut session = lock(&state);
-    if let Some((_, result)) = session.response.take_if(|(ticket, _)| *ticket == id) {
-        let _ = result.send(accepted);
-    }
+    lock(&state).answered(id, accepted, why.as_deref());
     Ok(())
+}
+
+/// One small picture of the clip the window is asking about. The question never waits for it. The file is checked in full
+/// first, exactly as it is when it opens.
+#[tauri::command]
+async fn incoming_picture(
+    window: WebviewWindow,
+    state: State<'_, Shared>,
+    id: u64,
+) -> Result<Response, String> {
+    main_only(&window)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let clip = {
+        let mut session = lock(&state);
+        session.drop_picture();
+        let Some((waiting, clip)) = &session.waiting_clip else {
+            return Err("No clip is waiting.".into());
+        };
+        if *waiting != id {
+            return Err("A newer clip is waiting.".into());
+        }
+        let clip = clip.clone();
+        session.picture = Some(stop.clone());
+        clip
+    };
+    worker(move || {
+        let (path, _pins) = clip.open(&stop)?;
+        engine::thumbnail(&path, 1000).or_else(|_| engine::thumbnail(&path, 0))
+    })
+    .await
+    .map(Response::new)
+}
+
+/// The pages built into the app, and nothing else.
+fn own_page(url: &tauri::Url) -> bool {
+    url.host_str() == Some("tauri.localhost") && matches!(url.scheme(), "http" | "https")
 }
 
 fn main() {
@@ -882,6 +1213,13 @@ fn main() {
     let builder = tauri::Builder::default()
         .manage(shelf::Shelf::default())
         .manage(dropped::Dropped::default())
+        .manage(phone::Phone::default())
+        // A link dropped on the window never opens its page inside the app. Tiltup has its own rule.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("stay")
+                .on_navigation(|webview, url| webview.label() != "main" || own_page(url))
+                .build(),
+        )
         .register_asynchronous_uri_scheme_protocol("clip", |context, request, responder| {
             let (label, app) = (
                 context.webview_label().to_owned(),
@@ -912,9 +1250,12 @@ fn main() {
                 handoff::open_direct(app.handle()).map_err(std::io::Error::other)?;
             } else if let Some(main) = app.get_webview_window("main") {
                 blend_caption(&main);
+                fit(&main);
                 dropped::listen(&main);
             }
             instance::serve(listener, app.handle().clone());
+            let handle = app.handle().clone();
+            std::thread::spawn(move || phone::clear_leftovers(&handle));
             Ok(())
         })
     };
@@ -933,6 +1274,10 @@ fn main() {
             shelf::copy_export,
             shelf::remember_export,
             shelf::library_add,
+            shelf::library_find,
+            shelf::library_accept,
+            shelf::library_chrome,
+            shelf::library_fit,
             starter::starter_available,
             starter::starter_entries,
             starter::starter_add,
@@ -947,12 +1292,15 @@ fn main() {
             shelf::library_restore,
             shelf::library_rename,
             dropped::watch_drops,
+            phone::phone_open,
+            phone::phone_close,
             shelf::library_copy,
             shelf::library_edit,
             shelf::library_play,
             shelf::library_stop,
             shelf::library_reveal,
             shelf::library_thumbnail,
+            shelf::library_picture,
             shelf::assistant_offer,
             shelf::assistant_check,
             shelf::assistant_stop,
@@ -967,6 +1315,7 @@ fn main() {
             selection_displayed,
             receive_selections,
             selection_result,
+            incoming_picture,
             cancel,
             reveal,
             setup_status,
@@ -974,6 +1323,7 @@ fn main() {
             downloader,
             change_downloader,
             watch_close,
+            unsaved_cut,
             close_now,
             reveal_tools,
             visit_site,
@@ -1013,6 +1363,7 @@ fn main() {
             }
             if matches!(event, WindowEvent::Destroyed) {
                 window.state::<shelf::Shelf>().stop();
+                window.state::<phone::Phone>().stop();
                 let state = window.state::<Shared>();
                 let mut session = lock(&state);
                 if let Some(look) = session.look.take() {
@@ -1022,6 +1373,12 @@ fn main() {
                 session.drop_part();
                 session.recording = None;
                 session.receiver = None;
+                session.chrome_pins.clear();
+                session.from_chrome = None;
+                session.drop_picture();
+                session.waiting_clip = None;
+                session.held = None;
+                session.unanswered();
                 session.closing = None;
                 session.response = None;
                 session.editor_closed = None;
@@ -1031,16 +1388,21 @@ fn main() {
                 let state = window.state::<Shared>();
                 // Ask first. If the window can't, stop the work and let the encoder
                 // remove its temporary file before the person closes again.
-                let session = lock(&state);
-                if let Some(flag) = &session.cancel {
-                    api.prevent_close();
-                    if session
+                let mut session = lock(&state);
+                let asked = |session: &Session| {
+                    session
                         .closing
                         .as_ref()
-                        .is_none_or(|ask| ask.send(()).is_err())
-                    {
+                        .is_some_and(|ask| ask.send(()).is_ok())
+                };
+                if let Some(flag) = &session.cancel {
+                    api.prevent_close();
+                    if !asked(&session) {
                         flag.store(true, Ordering::Release);
                     }
+                } else if std::mem::take(&mut session.unsaved_cut) && asked(&session) {
+                    // Asked once. Closing again closes, in case the window can't answer.
+                    api.prevent_close();
                 }
             }
         })
@@ -1048,6 +1410,7 @@ fn main() {
         .expect("Could not start Momentsnip Desktop")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                app.state::<phone::Phone>().stop();
                 // The windows are gone. Stop what still runs, and give each job
                 // a moment to clear its folder.
                 let state = app.state::<Shared>();
@@ -1062,4 +1425,63 @@ fn main() {
                 engine::scratch::settle(std::time::Duration::from_secs(3));
             }
         });
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::{fitted, free_name, next_part, own_page};
+
+    #[test]
+    fn a_window_never_starts_taller_than_the_screen() {
+        // Room for all of it: nothing changes.
+        assert_eq!(fitted((1920, 1040), (1026, 739), (1010, 700)), (1010, 700));
+        // A 1366 by 768 laptop at 125%, with its taskbar.
+        assert_eq!(fitted((1366, 708), (1279, 914), (1263, 875)), (1263, 669));
+        assert_eq!(fitted((0, 0), (20, 40), (10, 10)), (0, 0));
+    }
+
+    #[test]
+    fn the_window_keeps_to_its_own_pages() {
+        for (url, ours) in [
+            ("http://tauri.localhost/", true),
+            ("http://tauri.localhost/index.html", true),
+            ("https://www.youtube.com/watch?v=abc", false),
+            ("http://tauri.localhost.example.com/", false),
+            ("http://tauri.localhost@example.com/", false),
+            ("file:///C:/a.html", false),
+            ("data:text/html,a", false),
+        ] {
+            assert_eq!(own_page(&url.parse().unwrap()), ours, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_second_save_gets_its_own_name() {
+        let folder = std::env::temp_dir().join(format!("ms-names-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(free_name(&folder, "goal-clip", "mp4"), "goal-clip.mp4");
+        for next in ["goal-clip 2.mp4", "goal-clip 3.mp4"] {
+            std::fs::write(folder.join(free_name(&folder, "goal-clip", "mp4")), b"x").unwrap();
+            assert_eq!(free_name(&folder, "goal-clip", "mp4"), next);
+        }
+        // Both of those are there now. The next part takes the next number that is free.
+        let after = |last: &str, ending| {
+            let path = next_part(&folder.join(last), ending)?;
+            Some(path.file_name()?.to_str()?.to_owned())
+        };
+        for (last, ending, next) in [
+            ("goal-clip.mp4", "mp4", "goal-clip 3.mp4"),
+            ("goal-clip 2.mp4", "mp4", "goal-clip 3.mp4"),
+            ("goal-clip.mp4", "gif", "goal-clip 2.gif"),
+            ("Round 7.mp4", "mp4", "Round 8.mp4"),
+            ("Final 2026.mp4", "mp4", "Final 2026 2.mp4"),
+            ("5.mp4", "mp4", "5 2.mp4"),
+            (" 5.mp4", "mp4", " 5 2.mp4"),
+        ] {
+            assert_eq!(after(last, ending).as_deref(), Some(next));
+        }
+        assert_eq!(next_part(&folder.join("gone").join("a.mp4"), "mp4"), None);
+        {}
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

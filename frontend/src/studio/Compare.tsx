@@ -10,6 +10,8 @@ import { singleKeysOn } from '../features/quickEditor/singleKeys';
 import { stageClock, visibleGameRect } from '../features/quickEditor/stageFrame';
 import type { Editor } from '../pages/QuickEditor';
 import { SuIcon } from './icons';
+import { SourceVideo } from '../features/quickEditor/SourceVideo';
+import { openSpeaker } from '../features/quickEditor/speaker';
 import { momentIn } from './lineup';
 import { CaptionNews, MovePicture, canCaption, useHandOver } from './parts';
 import { crops, long, plain, type Offer } from './takes';
@@ -27,8 +29,7 @@ type Choice = { id: ChoiceId; name: string; line: string; why?: string; state: Q
 
 /** Plays one version at a time. Changing to another fades the first one out as the next comes in. */
 class Sound {
-  private ctx: AudioContext | null = null;
-  private now: { node: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private now: { ctx: AudioContext; node: AudioBufferSourceNode; gain: GainNode } | null = null;
   private turn = 0;
   private made = new Map<string, Promise<AudioBuffer | null>>();
   constructor(private source: AudioBuffer | null) {}
@@ -49,10 +50,10 @@ class Sound {
     this.stop();
     if (!this.source) return;
     const turn = ++this.turn;
-    void this.render(state).then((buffer) => {
+    void this.render(state).then(async (buffer) => {
       if (turn !== this.turn || !buffer) return;
-      const ctx = (this.ctx ??= new AudioContext());
-      if (ctx.state === 'suspended') void ctx.resume();
+      const ctx = await openSpeaker();
+      if (turn !== this.turn) return;
       const offset = Math.max(0, at());
       if (offset >= buffer.duration) return;
       const node = ctx.createBufferSource();
@@ -62,17 +63,17 @@ class Sound {
       gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.04);
       node.connect(gain).connect(ctx.destination);
       node.start(0, offset);
-      this.now = { node, gain };
-    });
+      this.now = { ctx, node, gain };
+    }).catch(() => { /* It plays without sound. */ });
   }
   ready(states: readonly QuickEditorState[]) {
     if (this.source && states[0]?.sourceDuration <= 180) states.forEach((state) => void this.render(state));
   }
   stop() {
     this.turn += 1;
-    if (!this.now || !this.ctx) return;
-    const { node, gain } = this.now;
-    const t = this.ctx.currentTime;
+    if (!this.now) return;
+    const { ctx, node, gain } = this.now;
+    const t = ctx.currentTime;
     gain.gain.cancelScheduledValues(t);
     gain.gain.setValueAtTime(gain.gain.value, t);
     gain.gain.linearRampToValueAtTime(0, t + 0.03);
@@ -81,8 +82,6 @@ class Sound {
   }
   close() {
     this.stop();
-    void this.ctx?.close();
-    this.ctx = null;
     this.made.clear();
   }
 }
@@ -128,6 +127,8 @@ function usePlayer(ed: Editor, choices: readonly Choice[], start: MutableRefObje
   const from = useRef<number | null>(null);
   /** The moment asked for, while the picked version can't show it. Going to one that can returns to it. */
   const held = useRef<number | null>(null);
+  /** Whether the person went to a moment themselves. Only then is it worth saying that a version cut it out. */
+  const chose = useRef(false);
   const chase = useRef({ asked: -1, at: 0, takes: 0.12 });
   const drawn = useRef(0);
   /** Whether this player has shown a frame of its own yet. */
@@ -136,6 +137,8 @@ function usePlayer(ed: Editor, choices: readonly Choice[], start: MutableRefObje
   const wide = useRef(new WeakMap<Element, number>());
   /** Whose turn it is, when there isn't time to draw all of them for every frame. */
   const turn = useRef(0);
+  /** When one of the others was last drawn. */
+  const shared = useRef(0);
 
   const now = useCallback(() => (from.current === null ? playhead.get() : Math.max(0, (performance.now() - from.current) / 1000)), [playhead]);
   const sourceNow = useCallback(() => held.current ?? outputTimeToSourceTime(latest.current.choice.state, now()).sourceTime, [now]);
@@ -161,7 +164,12 @@ function usePlayer(ed: Editor, choices: readonly Choice[], start: MutableRefObje
     };
     draw(active);
     const others = every.filter((c) => c.id !== active.id);
-    for (let i = 0; i < Math.min(others.length, most) && (all || performance.now() - began < 12); i++) draw(others[turn.current++ % others.length]);
+    for (let i = 0; i < Math.min(others.length, most); i++) {
+      // Where drawing is slow there is never time to spare, so one still gets its turn every quarter of a second.
+      if (!all && performance.now() - began >= 12 && (i || began - shared.current < 250)) break;
+      shared.current = began;
+      draw(others[turn.current++ % others.length]);
+    }
     const soft = back.current;
     if (soft) soft.getContext('2d')?.drawImage(el, 0, 0, soft.width, soft.height);
     return true;
@@ -182,6 +190,7 @@ function usePlayer(ed: Editor, choices: readonly Choice[], start: MutableRefObje
   const seek = useCallback((source: number) => {
     const { time, away: off } = momentIn(latest.current.choice.state, source);
     held.current = off > 0.05 ? source : null;
+    chose.current = true;
     setAway(off > 0.05 ? off : 0);
     playhead.set(time);
     clipAt.set(source);
@@ -329,7 +338,7 @@ function usePlayer(ed: Editor, choices: readonly Choice[], start: MutableRefObje
     // At the same moment the video and the clock carry straight on. Anywhere else they wait for the frame.
     if (from.current !== null) from.current = off > 0.05 ? null : performance.now() - time * 1000;
     if (off > 0.05) sound.current?.stop();
-    setAway(off > 0.05 ? off : 0);
+    setAway(off > 0.05 && chose.current ? off : 0);
     setId(to.id);
   }, [playhead, sourceNow]);
 
@@ -342,8 +351,13 @@ function usePlayer(ed: Editor, choices: readonly Choice[], start: MutableRefObje
 
   const toggle = useCallback(() => {
     const { choice: active, playing: on } = latest.current;
-    if (!on && playhead.get() >= totalOutputDuration(active.state) - 0.05) seek(outputTimeToSourceTime(active.state, 0).sourceTime);
+    if (!on && playhead.get() >= totalOutputDuration(active.state) - 0.05) {
+      seek(outputTimeToSourceTime(active.state, 0).sourceTime);
+      chose.current = false;
+    }
     chase.current.asked = -1;
+    // Stopping on a moment is choosing it.
+    if (on) chose.current = true;
     setPlaying(!on);
   }, [playhead, seek]);
   const leave = useCallback((): Moment => ({ id: latest.current.choice.id, source: sourceNow(), playing: latest.current.playing }), [sourceNow]);
@@ -601,7 +615,7 @@ export function TakesPick({ ed, offers, start, undone, back, onPick, onCaptions,
         {back.returns || !choice.offer ? null : <button type="button" className="sec" aria-label={back.label} onClick={back.run}><span className="not-phone">{back.label}</span><span className="on-phone">Edit it myself</span></button>}
       </div>
       <span className="sr-only" role="status">{choice.name} is picked</span>
-      <video ref={video} src={ed.sourceUrl ?? undefined} muted playsInline preload="auto" hidden />
+      <SourceVideo ref={video} src={ed.sourceUrl ?? undefined} />
     </div>
   );
 }

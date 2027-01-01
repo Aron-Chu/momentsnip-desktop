@@ -10,11 +10,12 @@ import { placeGame, stageClock, visibleGameRect } from '../features/quickEditor/
 import type { Editor } from '../pages/QuickEditor';
 import { boxShapes, heldShape, keptPart } from './frame';
 import { SuIcon, type IconName } from './icons';
-import { Mirror, useRepaint } from './media';
+import { useRepaint } from './media';
 import { reply, type Heard, type Reply } from './request';
 import type { Act, Said } from './say';
 
-export type Place = 'clips' | 'editor' | 'looks' | 'check' | 'post';
+/** Your clips, and the clip that is open. `things` is the page behind Settings that says what is kept where. */
+export type Place = 'clips' | 'editor' | 'things';
 /** One undo step, said out loud with an Undo beside it. */
 export type Change = (text: string, next: QuickEditorState) => void;
 
@@ -96,17 +97,15 @@ export function Pair({ wide, tall }: { wide: string | null; tall: string | null 
   );
 }
 
-/** The edit as an app would show it, with the buttons that sit on top. */
 /** The apps a clip is made for. Each puts its buttons and words in its own place. */
-export const FEEDS = [['tiktok', 'TikTok'], ['shorts', 'Shorts'], ['reels', 'Reels']] as const;
-export type FeedApp = typeof FEEDS[number][0];
+export type FeedApp = 'tiktok' | 'shorts' | 'reels';
 
-export function Feed({ ed, title, app = 'tiktok' }: { ed: Editor; title: string; app?: FeedApp }) {
+/** An app's own buttons and words, over the edit, to show what they will cover. */
+export function FeedOver({ title, app }: { title: string; app: FeedApp }) {
   return (
-    <div className="feed" data-app={app}>
-      <Mirror from={ed.previewCanvasRef} state={ed.state} videoEl={ed.videoEl} playhead={ed.playhead} label="Your edit in a feed" />
-      <div className="fd-r" aria-hidden="true">{app === 'tiktok' ? <i className="fd-me" /> : null}<SuIcon name="heart" size={26} /><SuIcon name="chat" size={26} /><SuIcon name="share" size={26} />{app === 'shorts' ? null : <i className="fd-disc" />}</div>
-      <div className="fd-b" aria-hidden="true">{app === 'tiktok' ? <b>Your account</b> : <b><i className="fd-me" />Your account<em>{app === 'shorts' ? 'Subscribe' : 'Follow'}</em></b>}<span>{title || 'Your title'}</span><small><SuIcon name="sound" size={13} />Original sound</small></div>
+    <div className="feed" data-app={app} aria-hidden="true">
+      <div className="fd-r">{app === 'tiktok' ? <i className="fd-me" /> : null}<SuIcon name="heart" size={26} /><SuIcon name="chat" size={26} /><SuIcon name="share" size={26} />{app === 'shorts' ? null : <i className="fd-disc" />}</div>
+      <div className="fd-b">{app === 'tiktok' ? <b>Your account</b> : <b><i className="fd-me" />Your account<em>{app === 'shorts' ? 'Subscribe' : 'Follow'}</em></b>}<span>{title || 'Your title'}</span><small><SuIcon name="sound" size={13} />Original sound</small></div>
     </div>
   );
 }

@@ -1,9 +1,12 @@
-import type { EncodedPacketSink } from 'mediabunny';
-import { ELSEWHERE, inDesktop, WHO } from './here';
+import type { EncodedAudioPacketSource, EncodedPacket, EncodedPacketSink } from 'mediabunny';
+import { ELSEWHERE, inDesktop, NO_PICTURE, TAB, WHO } from './here';
 import { mixedAudioFormat, renderMixedAudioBuffer } from './audioEngine';
 import { createBlobOutput } from './blobOutput';
 import { CANNOT_MAKE_MP4, canMakeMp4 } from './browserSupport';
+import { missedFilters } from './canvasFilter';
 import { checkFinished, damagedCopy, decodesUntil, findMissingFootage, missingFootageStop } from './footage';
+import { pictured, sourceVideo } from './SourceVideo';
+import { stickerPicture } from './stickerFile';
 import { SourceAudio, SourceAudioUnreadable, soundOf } from './sourceAudio';
 import { forgetLostFonts, loadCanvasFont, renderCompositeFrame } from './canvasRenderer';
 import {
@@ -72,6 +75,8 @@ export type ExportMp4Result = {
   blob: Blob;
   mimeType: string;
   frameCount: number;
+  /** Measured end of the longer track, independent of frame count and playback rate. */
+  durationUs: number;
   elapsedMs: number;
   hasAudio: boolean;
 };
@@ -82,22 +87,14 @@ function throwIfAborted(signal?: AbortSignal): void {
   }
 }
 
+/** One that can't be drawn stops the video: it is never left out without a word. */
 async function preloadStickers(stickers: StickerItem[]): Promise<Map<string, HTMLImageElement>> {
   const map = new Map<string, HTMLImageElement>();
-  await Promise.all(
-    stickers.map(
-      (stk) =>
-        new Promise<void>((resolve) => {
-          const img = new Image();
-          img.onload = () => {
-            map.set(stk.id, img);
-            resolve();
-          };
-          img.onerror = () => resolve();
-          img.src = stk.dataUrl;
-        }),
-    ),
-  );
+  await Promise.all(stickers.map(async ({ id, name, dataUrl }) => {
+    const img = await stickerPicture(dataUrl);
+    if (!img) throw new Error(`${WHO} can’t show the sticker “${name}”, so the video wasn’t made. Open the clip to choose another picture or remove it. Your edit is still here.`);
+    map.set(id, img);
+  }));
   return map;
 }
 
@@ -109,15 +106,10 @@ async function createVideoSeekFallback(file: File): Promise<{
   dispose: () => void;
 }> {
   const url = URL.createObjectURL(file);
-  const video = document.createElement('video');
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = 'auto';
+  const [video, remove] = sourceVideo();
   video.src = url;
   const dispose = () => {
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
+    remove();
     URL.revokeObjectURL(url);
   };
 
@@ -138,6 +130,11 @@ async function createVideoSeekFallback(file: File): Promise<{
     video.addEventListener('loadeddata', onLoaded);
     video.addEventListener('error', onErr);
   });
+  await pictured(video);
+  if (!video.videoWidth) {
+    dispose();
+    throw new Error(`${NO_PICTURE} Your edit is still here.`);
+  }
 
   const seek = (timeSec: number, signal?: AbortSignal) =>
     new Promise<void>((resolve, reject) => {
@@ -166,8 +163,8 @@ async function createVideoSeekFallback(file: File): Promise<{
 
   return {
     video,
-    width: Math.max(2, video.videoWidth || 1280),
-    height: Math.max(2, video.videoHeight || 720),
+    width: Math.max(2, video.videoWidth),
+    height: Math.max(2, video.videoHeight),
     seek,
     dispose,
   };
@@ -178,6 +175,9 @@ const AAC_FALLBACK_RATES = [48000, 44100];
 
 const PICTURE_LOST =
   'Part of this video’s picture couldn’t be read, so the MP4 wasn’t made. Your edit is still here. Trim that part out, or open another copy of the video.';
+
+const LOOK_LOST =
+  `${WHO} lost the blur and color partway, so the MP4 wasn’t made. Your edit is still here. Make it again, and keep this ${TAB} open while it works.`;
 
 const STOPPED_BY_BROWSER =
   `${inDesktop ? 'Tiltup' : 'The browser'} stopped before the MP4 was finished. Nothing was saved, and your edit is still here. Close other heavy ${inDesktop ? 'apps' : 'tabs'}, then make it again.`;
@@ -220,6 +220,61 @@ async function timesAreRounded(pictures: EncodedPacketSink): Promise<boolean> {
   return true;
 }
 
+/**
+ * One unbroken mix makes packets that follow each other exactly. Safari's encoder starts its count again with every
+ * few seconds of sound it is given, which leaves small gaps, and those make the MP4 run its clock too fast from there on.
+ */
+export function inARow(): (packet: EncodedPacket) => EncodedPacket {
+  let due: number | null = null;
+  return (packet) => {
+    const timed = due === null || packet.timestamp === due || !packet.duration ? packet : packet.clone({ timestamp: due });
+    due = timed.timestamp + timed.duration;
+    return timed;
+  };
+}
+
+/**
+ * The browser fills the last AAC packet with silence. Keep all its encoded samples, but
+ * tell the MP4 player exactly how much of that packet belongs to the edit. The encoder
+ * writes to a discard target so we can pass the packets straight to the real muxer
+ * without encoding twice, buffering the movie or changing the picture or the last cue.
+ */
+async function addTimedAudio(
+  target: EncodedAudioPacketSource, mix: AudioBuffer, end: number, level: 'high' | 'medium', signal?: AbortSignal,
+) {
+  const { AudioBufferSource, Mp4OutputFormat, NullTarget, Output, Quality } = await import('mediabunny');
+  const encoder = new Output({ format: new Mp4OutputFormat({ fastStart: false }), target: new NullTarget() });
+  let writes = Promise.resolve();
+  let failed: unknown;
+  const follow = inARow();
+  const source = new AudioBufferSource({
+    codec: 'aac',
+    quality: new Quality(level),
+    onEncodedPacket(encoded, meta) {
+      const packet = follow(encoded);
+      const remaining = end - packet.timestamp;
+      if (remaining <= 0 || failed || signal?.aborted) return;
+      const timed = packet.duration > remaining ? packet.clone({ duration: remaining }) : packet;
+      writes = writes.then(async () => {
+        if (!failed && !signal?.aborted) await target.add(timed, meta);
+      }).catch((error) => { failed = error; });
+    },
+  });
+  encoder.addAudioTrack(source);
+  try {
+    await encoder.start();
+    await source.add(mix);
+    await encoder.finalize();
+    await writes;
+    throwIfAborted(signal);
+    if (failed) throw failed;
+  } catch (error) {
+    await encoder.cancel().catch(() => {});
+    await writes;
+    throw error;
+  }
+}
+
 export async function exportEditedMp4(
   sourceFile: File,
   sourceAudio: SourceAudio,
@@ -244,7 +299,7 @@ export async function exportEditedMp4(
 
   const {
     ALL_FORMATS,
-    AudioBufferSource,
+    EncodedAudioPacketSource,
     BlobSource,
     CanvasSink,
     CanvasSource,
@@ -257,7 +312,7 @@ export async function exportEditedMp4(
     canEncodeVideo,
   } = await import('mediabunny');
 
-  if (typeof VideoEncoder === 'undefined') {
+  if (!(await canMakeMp4())) {
     throw new Error(CANNOT_MAKE_MP4);
   }
 
@@ -297,11 +352,8 @@ export async function exportEditedMp4(
   // The encoder is asked about this export's own size, frame rate and level, before anything is rendered.
   const videoSupported = await canEncodeVideo('avc', { width, height, frameRate: fps, quality: new Quality(level) });
   if (!videoSupported) {
-    // No MP4 at any size is the browser's limit; no MP4 at this size is the output shape's.
     throw new Error(
-      (await canMakeMp4())
-        ? `${WHO} can’t make an MP4 at ${width}×${height}, ${fps} frames a second. Try another output shape${inDesktop ? '.' : ', or open this page in Chrome or Edge on Windows or a Mac.'}`
-        : CANNOT_MAKE_MP4,
+      `${WHO} can’t make an MP4 at ${width}×${height}, ${fps} frames a second. ${fps === 60 ? 'Choose 30 frames a second, or try' : 'Try'} another output shape${inDesktop ? '.' : ', or open this page in Chrome or Edge on Windows or a Mac.'}`,
     );
   }
 
@@ -350,12 +402,9 @@ export async function exportEditedMp4(
   // One packet per frame.
   output.addVideoTrack(videoSource, { maximumPacketCount: totalFrames + 8 });
 
-  let audioSource: InstanceType<typeof AudioBufferSource> | null = null;
+  let audioSource: InstanceType<typeof EncodedAudioPacketSource> | null = null;
   if (mixedAudio) {
-    audioSource = new AudioBufferSource({
-      codec: 'aac',
-      quality: new Quality(level),
-    });
+    audioSource = new EncodedAudioPacketSource('aac');
     // AAC packs 1024 samples a packet; counting one per 10 ms, as mediabunny advises, leaves room to spare.
     output.addAudioTrack(audioSource, { maximumPacketCount: Math.ceil(mixedAudio.duration * 100) + 64 });
   }
@@ -375,7 +424,7 @@ export async function exportEditedMp4(
     // first so the muxer can stream video as it arrives instead of retaining
     // every encoded frame until the end. Release the PCM mix before decoding.
     if (audioSource && mixedAudio) {
-      await audioSource.add(mixedAudio);
+      await addTimedAudio(audioSource, mixedAudio, durationSeconds, level, options.signal);
       audioSource.close();
       mixedAudio = null;
       throwIfAborted(options.signal);
@@ -479,10 +528,12 @@ export async function exportEditedMp4(
       }
 
       if (!sourceFrame) throw new Error(PICTURE_LOST);
+      const missed = missedFilters();
       renderCompositeFrame(ctx, sourceFrame, srcWidth, srcHeight, renderState, outputTime, {
         showGuides: false,
         stickersMap,
       });
+      if (missedFilters() !== missed) throw new Error(LOOK_LOST);
 
       await videoSource.add(outputTime, frameDur);
 
@@ -533,8 +584,9 @@ export async function exportEditedMp4(
   }
   // Ready is said only of a file that has been read back.
   const blob = collected.toBlob('video/mp4');
+  let durationUs: number;
   try {
-    await checkFinished(blob, { duration: durationSeconds, fps, sound: Boolean(audioSource) });
+    durationUs = await checkFinished(blob, { duration: durationSeconds, fps, sound: Boolean(audioSource) });
     throwIfAborted(options.signal);
   } catch (err) {
     collected.clear();
@@ -552,6 +604,7 @@ export async function exportEditedMp4(
     blob,
     mimeType: 'video/mp4',
     frameCount: totalFrames,
+    durationUs,
     elapsedMs: Math.round(performance.now() - startedAt),
     hasAudio: Boolean(audioSource),
   };

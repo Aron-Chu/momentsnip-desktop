@@ -24,7 +24,9 @@ export function packRecipes(recipes: readonly Recipe[]): Kept | undefined {
     return { clip: seen.indexOf(as), take: take.id, off, asked };
   });
   const kept: Kept = { v: 1, clips, made };
-  return made.length && JSON.stringify(kept).length <= MAX_CHARS ? kept : undefined;
+  if (!made.length) return undefined;
+  // An edit changed by hand brings a clip of its own, so the older ones go first when they are too many.
+  return JSON.stringify(kept).length <= MAX_CHARS ? kept : packRecipes(recipes.slice(0, made.length >> 1));
 }
 
 const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);

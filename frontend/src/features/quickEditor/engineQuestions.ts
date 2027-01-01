@@ -1,4 +1,5 @@
 import { type MissingFootage, missingFootageCopy } from './footage';
+import type { EditSession } from './editStore';
 import { inDesktop, TAB, WHO } from './here';
 import { SPEECH_MODEL } from './speechModel';
 
@@ -12,6 +13,8 @@ export type EngineQuestion =
   | { kind: 'silent'; loadId: number; includeCaptions: boolean; smaller: boolean; problem: string }
   /** Start fresh, or keep the edit made since opening: either way the saved edit goes. */
   | { kind: 'fresh' }
+  /** Save this edit over `kept`, another tab's edit of the same clip? `again`: that tab saved once more before the last yes landed. */
+  | { kind: 'over'; loadId: number; kept: EditSession; again: boolean }
   /** Another clip would replace a change the browser didn't save. */
   | { kind: 'replace'; open: () => void };
 
@@ -41,9 +44,16 @@ export function questionCopy(question: EngineQuestion, edited: boolean): Questio
         title: 'Delete the saved edit?',
         body: edited
           ? 'Your changes since opening this clip stay, and the edit this browser kept from before is deleted. You can’t get it back.'
-          : 'The edit this browser kept for this clip is deleted, and the clip starts from the beginning. You can’t get it back.',
+          : 'The edit this browser kept for this clip is deleted, with any post text you wrote, and the clip starts from the beginning. You can’t get it back.',
         cancelLabel: 'Go back',
         confirmLabel: 'Delete it',
+      };
+    case 'over':
+      return {
+        title: 'Keep this edit instead?',
+        body: `${question.again ? `The other ${TAB} has saved again since you were asked, so nothing was replaced.` : `Another ${TAB} saved its own edit of this clip.`} Keeping this one deletes that one. You can’t get it back.`,
+        cancelLabel: 'Go back',
+        confirmLabel: 'Keep this one',
       };
     case 'replace':
       return {

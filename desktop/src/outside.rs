@@ -7,7 +7,7 @@ use tauri::WebviewWindow;
 
 /// Every address Tiltup links to. A test reads its source and fails when one is
 /// missing here, so a new link can't silently do nothing.
-const PAGES: [&str; 10] = [
+const PAGES: [&str; 11] = [
     "https://www.youtube.com/upload",
     "https://www.tiktok.com/tiktokstudio/upload",
     "https://www.instagram.com/",
@@ -18,6 +18,7 @@ const PAGES: [&str; 10] = [
     "https://www.usgs.gov/media/videos/california-coastal-surveys-b-roll-aerial-footage",
     "https://www.eso.org/public/videos/uhd-cm-vlt2014-2/",
     "https://www.usgs.gov/media/videos/drano-lake-sockeye-salmon",
+    "https://tiltup.app/help/",
 ];
 const NOT_OPENED: &str = "Couldn’t open the page in your browser.";
 
@@ -36,7 +37,8 @@ pub(crate) fn explorer(argument: &str) -> std::io::Result<()> {
             .append(true)
             .create(true)
             .open(log)?;
-        return writeln!(log, "{argument}");
+        // One write, so two at the same moment stay on lines of their own.
+        return log.write_all(format!("{argument}\n").as_bytes());
     }
     let windows = std::env::var_os("WINDIR").ok_or(std::io::ErrorKind::NotFound)?;
     let mut command = std::process::Command::new(Path::new(&windows).join("explorer.exe"));
@@ -130,7 +132,7 @@ mod tests {
         }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/src");
         let mut found = Vec::new();
-        for part in ["studio", "beta"] {
+        for part in ["studio", "beta", "features/quickEditor"] {
             read(&root.join(part), &mut found);
         }
         assert!(found.len() >= 5, "{found:?}");

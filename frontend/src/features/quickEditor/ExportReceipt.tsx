@@ -356,7 +356,7 @@ export default function ExportReceipt({
             </p>
           )}
           {result && !downloadedAt ? (
-            <p className="cd-done__fine">{onPost ? 'Not downloaded yet. It stays on Check until you change the edit or close this tab.' : 'Not downloaded yet. Leaving this screen drops the file; you can export it again.'}</p>
+            <p className="cd-done__fine">{onPost ? 'Not downloaded yet. It stays under Finish until you change the edit or close this tab.' : 'Not downloaded yet. Leaving this screen drops the file; you can export it again.'}</p>
           ) : null}
           {(result || first) && hasCam ? (
             <div className="cd-emote">

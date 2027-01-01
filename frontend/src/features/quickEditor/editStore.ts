@@ -189,6 +189,36 @@ export async function holdsUnreadableEdit(key: string): Promise<boolean> {
   return false;
 }
 
+/** Why a save was turned away: another edit of this clip is kept now, the kept one was deleted, or the browser couldn't write. */
+export type SaveTrouble = 'other' | 'gone' | 'browser';
+
+/**
+ * The edit kept where this one goes: under its own key, or this video's under another file name, by the same
+ * rule a first save is refused by. Null for none, and undefined when any of it can't be read, which is not none.
+ */
+function keptInPlace(key: string): Promise<StoredEdit | null | undefined> {
+  const found: StoredEdit[] = [];
+  return run<StoredEdit | null | undefined>('readonly', undefined, (store) => {
+    const own = store.get(key);
+    own.onsuccess = () => {
+      if (own.result !== undefined) { found.push(own.result as StoredEdit); return; }
+      const source = editSource(key);
+      if (!source) return;
+      const keys = store.getAllKeys();
+      keys.onsuccess = () => {
+        for (const other of keys.result) {
+          if (typeof other !== 'string' || !matchesSource(source, other)) continue;
+          const row = store.get(other);
+          row.onsuccess = () => {
+            const value = row.result as StoredEdit | undefined;
+            if (isObject(value) && restoreSavedEdit(value as StoredEdit, source.duration)) found.push(value as StoredEdit);
+          };
+        }
+      };
+    };
+  }, () => found[0] ?? null);
+}
+
 /** Retain the existing row and revision cursor. Two matching historical projects
  * require an exact name or an explicit choice on the shelf, never a newest-wins merge. */
 export async function editKey(
@@ -340,9 +370,10 @@ export function restoreSavedEdit(
       need(absent(e.label) || isStr(e.label));
     }
 
+    // One that may not be a picture stays too. Only drawing it tells, and then the person is asked about it.
     const stickers = list(saved.stickers) as unknown as StickerItem[];
     for (const s of stickers) {
-      need(isStr(s.id) && isStr(s.name) && isStr(s.dataUrl) && s.dataUrl.startsWith('data:image/'));
+      need(isStr(s.id) && isStr(s.name) && isStr(s.dataUrl));
       need([s.x, s.y, s.scale, s.start, s.end].every(isNum));
     }
 
@@ -468,7 +499,8 @@ export function idsOf(state: QuickEditorState): string[] {
 
 /* ---------- IndexedDB ---------- */
 
-const DB_NAME = 'replayforge-clip-deck';
+/** The Windows app keeps the older name, so edits people already saved there still open. */
+const DB_NAME = import.meta.env?.MODE === 'desktop' ? 'replayforge-clip-deck' : 'tiltup-edits';
 const STORE = 'edits';
 
 let opening: Promise<IDBDatabase | null> | null = null;
@@ -620,11 +652,13 @@ function write(session: EditSession, edit: SavedEdit | null): Promise<boolean> {
  * every edit (including expired and legacy records) without touching other stores.
  * Existing revision cursors fail their next write when the record is absent.
  */
-export function clearSavedEdits(): Promise<boolean> {
-  return run('readwrite', false, (store) => store.clear(), () => { forgetSteps(); return true; });
+export async function clearSavedEdits(): Promise<boolean> {
+  const cleared = await run('readwrite', false, (store) => store.clear(), () => { forgetSteps(); return true; });
+  if (cleared && typeof window !== 'undefined') window.dispatchEvent(new Event('tiltup:edits-cleared'));
+  return cleared;
 }
 
-type StoredEdit = SavedEdit & { revision: string };
+export type StoredEdit = SavedEdit & { revision: string };
 
 export type EditSummary = Pick<StoredEdit, 'key' | 'revision' | 'savedAt'> & {
   name: string;
@@ -634,10 +668,18 @@ export type EditSummary = Pick<StoredEdit, 'key' | 'revision' | 'savedAt'> & {
   cuts: number;
 };
 
-/** null means storage failed. An empty list means storage works but has no usable edits. */
-export async function listEdits(): Promise<EditSummary[] | null> {
+/** An edit as it opens, with the size of its video. */
+export type OpenedEdit = { key: string; state: QuickEditorState; wall: WallState; hadMusic: boolean; size: { w: number; h: number } };
+
+/**
+ * null means storage failed. An empty list means storage works but has no usable edits.
+ * `look` reads something off each edit while it is open here, so no list has to keep them all.
+ */
+export async function listEdits(): Promise<EditSummary[] | null>;
+export async function listEdits<T>(look: (edit: OpenedEdit) => T): Promise<Array<EditSummary & { look: T }> | null>;
+export async function listEdits<T>(look?: (edit: OpenedEdit) => T): Promise<Array<EditSummary & { look?: T }> | null> {
   const now = Date.now();
-  const edits: EditSummary[] = [];
+  const edits: Array<EditSummary & { look?: T }> = [];
   // Keep one timeline at a time. Storing the whole record here retains every
   // project's embedded sticker data until the last row has been read.
   return run('readwrite', null, (store) => {
@@ -656,12 +698,93 @@ export async function listEdits(): Promise<EditSummary[] | null> {
               key: value.key, revision: value.revision, savedAt: value.savedAt,
               name: source.name, sourceId: source.id, aspect: state.aspect,
               duration: totalOutputDuration(state), cuts: state.segments.length,
+              ...(look ? { look: look({ key: value.key, ...restored, hadMusic: value.hadMusic === true, size: { w: source.width, h: source.height } }) } : {}),
             });
           }
       }
       row.continue();
     };
   }, () => edits.sort((a, b) => b.savedAt - a.savedAt));
+}
+
+/** One edit before and after a change made to many. `before` is what was stored, whole. */
+export type EditStep = { key: string; before: StoredEdit; revision: string };
+
+/**
+ * Changes many saved edits as one: all of it is stored, or none of it is. `next` is given each edit as
+ * stored and returns what takes its place, or null to leave it. null comes back when nothing could be stored.
+ * The browser runs these one after another, so a step taken right after another one sees what that one did.
+ */
+export async function changeEdits(keys: readonly string[], next: (edit: StoredEdit) => SavedEdit | null): Promise<EditStep[] | null> {
+  const steps: EditStep[] = [];
+  return run('readwrite', null as EditStep[] | null, (store) => {
+    for (const key of new Set(keys)) {
+      const request = store.get(key);
+      request.onsuccess = () => {
+        try {
+          const before = request.result as StoredEdit | undefined;
+          if (!isObject(before) || typeof before.revision !== 'string' || isExpired(before, Date.now())) return;
+          const edit = next(before);
+          if (!edit) return;
+          const revision = crypto.randomUUID();
+          store.put({ ...edit, key, revision });
+          steps.push({ key, before, revision });
+        } catch {
+          store.transaction.abort();
+        }
+      };
+    }
+  }, () => steps);
+}
+
+/**
+ * Puts back what `changeEdits` changed, as one, and says which. An edit changed again since then stays as it
+ * is now. What comes back is the very version from before, so the change before that one can be undone too.
+ */
+export async function undoEdits(steps: readonly EditStep[]): Promise<string[] | null> {
+  const back: string[] = [];
+  return run('readwrite', null as string[] | null, (store) => {
+    for (const { key, before, revision } of steps) {
+      const request = store.get(key);
+      request.onsuccess = () => {
+        if ((request.result as StoredEdit | undefined)?.revision !== revision) return;
+        store.put(before);
+        back.push(key);
+      };
+    }
+  }, () => back);
+}
+
+/** Every edit exactly as it is stored, for a copy the person keeps. null when this browser won't show them. */
+export async function storedEdits(): Promise<StoredEdit[] | null> {
+  const now = Date.now();
+  return run('readonly', null as StoredEdit[] | null, (store) => store.getAll(), (request) => (request ? (request.result as StoredEdit[]) : [])
+    .filter((edit) => isObject(edit) && isStr(edit.key) && editSource(edit.key) !== null && !isExpired(edit, now)));
+}
+
+/**
+ * Puts edits from a copy beside the ones here, all of them or none, and says which went in. An edit of a video
+ * that already has one here is left out, whatever its name: what is here is never written over.
+ */
+export async function bringBackEdits(edits: readonly SavedEdit[]): Promise<string[] | null> {
+  const added: string[] = [];
+  return run('readwrite', null as string[] | null, (store) => {
+    const all = store.getAllKeys();
+    all.onsuccess = () => {
+      const here = all.result.filter(isStr);
+      try {
+        for (const edit of edits) {
+          const source = editSource(edit.key);
+          if (!source || here.some((key) => matchesSource(source, key))) continue;
+          store.put({ ...edit, revision: crypto.randomUUID() });
+          here.push(edit.key);
+          added.push(edit.key);
+        }
+      } catch {
+        store.transaction.abort();
+      }
+    };
+  }, () => added);
 }
 
 export const editStore = {
@@ -682,8 +805,27 @@ export const editStore = {
   save(session: EditSession, edit: SavedEdit): Promise<boolean> {
     return edit.key === session.key ? write(session, edit) : Promise.resolve(false);
   },
-  remove(session: EditSession): Promise<boolean> {
-    return write(session, null);
+  /** Why the last save of this session was turned away. */
+  async trouble(session: EditSession): Promise<SaveTrouble> {
+    const kept = await keptInPlace(session.key);
+    if (kept === undefined) return 'browser';
+    if (kept === null) return session.revision === null ? 'browser' : 'gone';
+    return kept.key === session.key && kept.revision === session.revision ? 'browser' : 'other';
+  },
+  /**
+   * Where a save goes to replace the edit kept now; null when that can't be read. Read it before asking the
+   * person, never after: a save there is refused once that edit has changed, so their yes covers only what
+   * was there when they were asked. Nothing is written here.
+   */
+  async takeOver(session: EditSession): Promise<EditSession | null> {
+    const kept = await keptInPlace(session.key);
+    if (kept === undefined) return null;
+    return kept ? { key: kept.key, revision: kept.revision } : { key: session.key, revision: null };
+  },
+  async remove(session: EditSession): Promise<boolean> {
+    const removed = await write(session, null);
+    if (removed && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tiltup:edit-removed', { detail: session.key }));
+    return removed;
   },
   async dropExpired(now: number): Promise<void> {
     await run(

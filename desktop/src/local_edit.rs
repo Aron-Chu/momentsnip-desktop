@@ -4,7 +4,8 @@ use std::time::Duration;
 use tauri::WebviewWindow;
 
 const MODEL: &str = "qwen3:4b";
-const SYSTEM: &str = include_str!("../../frontend/src/features/quickEditor/promptInstructions.txt");
+const SYSTEM: &str =
+    include_str!("../../frontend/src/features/quickEditor/promptInstructions.txt");
 const UNAVAILABLE: &str = "Desktop AI is unavailable. Try edit commands instead.";
 
 fn client(seconds: u64) -> Result<Client, &'static str> {

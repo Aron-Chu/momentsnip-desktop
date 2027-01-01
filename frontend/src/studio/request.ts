@@ -37,6 +37,10 @@ function remember(after: QuickEditorState, told: Told): void {
 /** Answers that aren’t a problem: it is that way already, or there was nothing there. */
 const FINE = /\balready\b|nothing left|^There’s no (?!loud|quiet)|^There (?:are|is) no\b|stays? as (?:it is|they are)|stay in\.|^OK, “|^OK\.|won’t be one|^Nothing is cut|is all there|^It isn’t /;
 const HELD = /^I’m not sure what you meant/;
+/** Nothing was recognised, so it may be an answer nobody planned for. Any other reply knows what was asked for. */
+const LOST = /^(?:I couldn’t match|It can(?:’|')t answer|It knows simple requests)/;
+/** “Make it funnier” and “can you find the best part” ask for something, whether or not it can be done. */
+const ANOTHER = /^(?:(?:please|now|also|then|and|ok(?:ay)?|instead|(?:can|could|would|will) (?:you|it|we|i)|i (?:want|need|would like)(?: (?:you|it))?(?: to)?),? )*(?:add|put|make|turn|give|find|join|merge|combine|change|use|show|write|draw|generate|create|insert|import|upload|share|send|export|replace|rotate|flip|fix|improve|animate)\b(?:\s+\S+){2}/i;
 const whole = (f: Fact, total: number): boolean => f.kind === 'set' || ((f.kind === 'speed' || f.kind === 'mute' || f.kind === 'unmute') && f.to - f.from > total - 0.3);
 const local = (scopes: readonly Scope[]): boolean => scopes.some((s) => !(s.k === 'all' || s.k === 'rest'));
 
@@ -696,7 +700,11 @@ export function reply(said: Partial<Heard>, typed: string, at = 0, run?: (text: 
   }
   // “Make it brighter”, with a part waiting: “it” was the part, and that changes the whole video.
   if (w.act && fresh.done.length && t.search(POINTS) >= 0 && !/\d|\b(?:vertical|square|wide|portrait|landscape)\b/i.test(t)) return again(['It can’t do that to one part, only to the whole video.'], { ways: [{ label: 'Do it to the whole video', say: clean }] });
-  if ((done || ((fresh.unsure || fresh.ways || fresh.waits || /^It can(?:’|')t (?!answer)/.test(fresh.missed[0] ?? '')) && !HELD.test(fresh.missed[0] ?? '')))) return clean === typed.trim() ? null : text(clean);
+  const why = fresh.missed[0] ?? '';
+  // “The longer one” names a part, so what it means on its own is beside the point.
+  const part = /^(?:the|an?|some|any|that|this|these|those|it|more|less|about|idk)\b/i.test(clean) && !/^It can(?:’|')t/.test(why);
+  const known = Boolean(fresh.unsure || fresh.ways || fresh.waits || (why && !part && !LOST.test(why))) && !HELD.test(why);
+  if (done || known || ANOTHER.test(clean)) return clean === typed.trim() ? null : text(clean);
   return retry();
 }
 

@@ -57,7 +57,6 @@ function HeaderTools({ editing }: { editing: boolean }) {
     if (pending || !window.confirm('Delete all Tiltup edits in this browser profile at this address? This cannot be undone. Close other Tiltup tabs first. Original files, downloads and presets will stay.')) return;
     setStatus('Deleting saved edits…');
     const cleared = await clearSavedEdits();
-    if (cleared) window.dispatchEvent(new Event('tiltup:edits-cleared'));
     setStatus(cleared ? 'Saved edits deleted. Presets and files are unchanged.' : 'Couldn’t delete saved edits. Check storage access and try again.');
   }
   return <>

@@ -89,10 +89,20 @@ pub(super) fn tested_downloader(cancel: &AtomicBool, step: impl FnMut(Step)) -> 
     install(&[&TOOLS[1]], &online::tools_folder()?, cancel, step)
 }
 
-pub fn set_up(cancel: &AtomicBool, step: impl FnMut(Step)) -> Result<()> {
-    install(&wanted(true), &online::tools_folder()?, cancel, step)?;
+/// Trimming needs FFmpeg alone. The other two are only for links, so they wait until someone uses one.
+fn needed(links: bool) -> Vec<&'static Tool> {
+    if !links {
+        ffmpeg::ask_again();
+    }
+    let mut tools = wanted(links);
+    tools.retain(|tool| links || tool.id == "ffmpeg");
+    tools
+}
+
+pub fn set_up(links: bool, cancel: &AtomicBool, step: impl FnMut(Step)) -> Result<()> {
+    install(&needed(links), &online::tools_folder()?, cancel, step)?;
     // A first start can wait for an antivirus scan, so do it here, not in a save.
-    if !wanted(true).is_empty() {
+    if !needed(links).is_empty() {
         return Err(BLOCKED.into());
     }
     Ok(())

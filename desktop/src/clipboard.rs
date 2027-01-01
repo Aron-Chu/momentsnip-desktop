@@ -7,6 +7,13 @@ pub fn copy_files(_: &[&std::path::Path]) -> Result<(), String> {
 #[cfg(windows)]
 pub use win::copy_files;
 
+// Both the clipboard and Chrome require a regular local file with no
+// junctions, alternate streams or other names for the same bytes.
+#[cfg(windows)]
+pub(crate) fn pin_local(path: &std::path::Path) -> Result<Vec<std::fs::File>, String> {
+    win::pin(win::shell_path(path)?)
+}
+
 pub fn copy_file(path: &std::path::Path) -> Result<(), String> {
     copy_files(&[path])
 }
@@ -162,7 +169,7 @@ mod win {
             || !path.extension().is_some_and(|ext| {
                 [
                     "mp4", "mov", "m4v", "webm", "gif", "m4a", "mp3", "wav", "flac", "png", "jpg",
-                    "jpeg", "webp",
+                    "jpeg", "webp", "zip",
                 ]
                 .iter()
                 .any(|s| ext.eq_ignore_ascii_case(s))
@@ -174,7 +181,7 @@ mod win {
         Ok(path)
     }
 
-    fn pin(path: &Path) -> Result<Vec<File>, String> {
+    pub(super) fn pin(path: &Path) -> Result<Vec<File>, String> {
         const OPEN_REPARSE_POINT: u32 = 0x00200000;
         const BACKUP_SEMANTICS: u32 = 0x02000000;
         const REPARSE_POINT: u32 = 0x400;

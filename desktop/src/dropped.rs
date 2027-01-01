@@ -4,7 +4,8 @@ use crate::main_only;
 use std::{path::PathBuf, sync::Mutex};
 use tauri::{Manager, State, WebviewWindow, ipc::Channel};
 
-const MOST: usize = 100;
+/// As many as the library holds.
+const MOST: usize = 500;
 
 #[derive(Default)]
 pub struct Dropped {

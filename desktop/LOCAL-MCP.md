@@ -1,4 +1,4 @@
-# Momentsnip Windows MCP companion
+# Use an assistant with Momentsnip (MCP)
 
 This is optional. Momentsnip and Tiltup work without it.
 In a trusted MCP host, select a local stdio server and use the absolute path to

@@ -2,7 +2,7 @@
 use std::{
     env, fs,
     hash::{BuildHasher, RandomState},
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Seek},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -17,13 +17,21 @@ pub struct MediaInfo {
     pub height: u32,
     pub has_audio: bool,
     pub mp3_audio: bool,
-    /// The window, the library and Tiltup can play the file as it is.
+    /// The window can play the file as it is, picture and sound.
     pub plays: bool,
+    /// The window can show the picture on every computer.
+    pub shows: bool,
+    /// The window can play the sound, or there is none.
+    pub heard: bool,
+    /// An ordinary H.264 MP4 that plays almost anywhere. Every saved MP4 is one.
+    pub standard: bool,
     /// Fast copy can keep the picture and the sound.
     pub copies: bool,
     pub hdr: bool,
     /// The name to show for a video that isn't H.264.
     pub format: Option<&'static str>,
+    /// The name to show for the sound.
+    pub sound: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,8 +56,11 @@ pub struct Finish {
 }
 
 impl Finish {
+    /// Megabytes the save options offer; 0 is any size.
+    const SIZES: [u32; 5] = [0, 10, 20, 25, 50];
+
     fn check(&self, mode: Mode) -> Result<()> {
-        if ![0, 10, 25, 50].contains(&self.under) {
+        if !Self::SIZES.contains(&self.under) {
             return Err("Choose the file size again.".into());
         }
         if mode == Mode::FastCopy && (self.under > 0 || self.webm) {
@@ -390,8 +401,13 @@ fn kind(p: &Path) -> String {
 }
 
 fn source(p: &Path) -> Result<PathBuf> {
-    if !disk::local(p) || !matches!(kind(p).as_str(), "mp4" | "mov" | "m4v" | "mkv" | "avi") {
-        return Err("Choose an MP4, MOV, M4V, MKV or AVI file on this computer.".into());
+    if !disk::local(p)
+        || !matches!(
+            kind(p).as_str(),
+            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi"
+        )
+    {
+        return Err("Choose an MP4, MOV, M4V, MKV, WebM or AVI file on this computer.".into());
     }
     let path = p
         .canonicalize()
@@ -569,10 +585,11 @@ fn run(
     })
 }
 
-/// A video the window, the library and Tiltup can play. Every saved clip is one.
+/// An ordinary H.264 MP4. Every clip saved as an MP4 has to be one. What the
+/// library, the player and Tiltup take is wider: that is `open` and `plays`.
 fn probe(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
     let info = probe_any(p, cancel)?;
-    if info.plays {
+    if info.standard {
         return Ok(info);
     }
     Err(match info.format {
@@ -597,13 +614,13 @@ fn probe_any(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
         "compact=p=0:nk=0",
     ]);
     input(&mut cmd, p);
-    let data = run(
-        &mut cmd,
-        cancel,
-        20,
-        |_| Ok(()),
-        "Couldn’t read this video. It may be incomplete or still recording. Try a finished file.",
-    )?;
+    let data =
+        run(&mut cmd, cancel, 20, |_| Ok(()), UNREADABLE_VIDEO).map_err(|why| {
+            match misnamed(p) {
+                Some(say) if why == UNREADABLE_VIDEO => say,
+                _ => why,
+            }
+        })?;
     let lines = String::from_utf8_lossy(&data);
     // FFmpeg seeks relative to the movie's first timestamp. With p=0 only the
     // format row starts with these fields; a stream row starts with its codec.
@@ -618,7 +635,11 @@ fn probe_any(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
             .filter(|value| value.is_finite())
     };
     let origin = whole("start_time");
-    let mov = !matches!(kind(p).as_str(), "mkv" | "avi");
+    let (mov, webm) = match kind(p).as_str() {
+        "webm" => (false, true),
+        "mkv" | "avi" => (false, false),
+        _ => (true, false),
+    };
     let mut video = None;
     let mut audio = None;
     for row in lines.lines() {
@@ -640,6 +661,13 @@ fn probe_any(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
                 }
                 let simple =
                     format.is_none() && !hdr && matches!(get("pix_fmt"), "yuv420p" | "yuvj420p");
+                // Chromium brings its own decoders for these, 10-bit and HDR too.
+                // HEVC needs one in the graphics card, so it isn't promised.
+                let shows = matches!(get("codec_name"), "h264" | "vp8" | "vp9" | "av1")
+                    && matches!(
+                        get("pix_fmt"),
+                        "yuv420p" | "yuvj420p" | "yuv420p10le" | "yuv422p" | "yuv444p"
+                    );
                 // MKV keeps each track's end in a tag instead of a duration.
                 let seconds = get("duration")
                     .parse::<f64>()
@@ -670,7 +698,7 @@ fn probe_any(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
                     || height == 0
                     || (simple && (width % 2 != 0 || height % 2 != 0))
                 {
-                    return Err("Couldn’t read this video’s length or size. Try saving it again as a standard MP4.".into());
+                    return Err(NO_LENGTH.into());
                 }
                 // Use the last frame's end on the shared timeline. An audio
                 // lead is part of that interval. Trailing audio padding isn't.
@@ -688,7 +716,8 @@ fn probe_any(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
                     duration_ms: end_ms as u64,
                     width,
                     height,
-                    plays: simple && mov,
+                    shows: shows && (mov || webm),
+                    standard: simple && mov,
                     copies: simple && (mov || kind(p) == "mkv"),
                     hdr,
                     format,
@@ -700,15 +729,30 @@ fn probe_any(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
         }
     }
     let mut info = video.ok_or("This file has no video Momentsnip can play.")?;
-    if !audio.is_none_or(known_sound) {
-        return Err(
-            "Momentsnip can’t read this video’s sound, so it can’t be kept. Choose a video with AAC or MP3 sound, or no sound."
-                .into(),
-        );
-    }
+    info.sound = audio
+        .map(|codec| {
+            sound_name(codec).ok_or("Momentsnip can’t read this video’s sound, so it can’t be kept. Choose a video with AAC or MP3 sound, or no sound.")
+        })
+        .transpose()?;
     info.has_audio = audio.is_some();
     info.mp3_audio = audio == Some("mp3");
-    info.plays &= matches!(audio, None | Some("aac" | "mp3"));
+    // Chromium plays the picture without a word when it can't play the sound.
+    info.heard = audio.is_none_or(|codec| {
+        matches!(
+            codec,
+            "aac"
+                | "mp3"
+                | "opus"
+                | "vorbis"
+                | "flac"
+                | "pcm_u8"
+                | "pcm_s16le"
+                | "pcm_s24le"
+                | "pcm_f32le"
+        )
+    });
+    info.plays = info.shows && info.heard;
+    info.standard &= matches!(audio, None | Some("aac" | "mp3"));
     info.copies &= matches!(audio, None | Some("aac"));
     Ok(info)
 }
@@ -732,32 +776,63 @@ fn format_name(codec: &str) -> Result<Option<&'static str>> {
         "rawvideo" => "Uncompressed",
         _ => {
             return Err(
-                "Momentsnip can’t open this kind of video yet. Convert it to an H.264 MP4 first."
+                "Momentsnip can’t open this kind of video yet. Save it as an MP4 in another app first."
                     .into(),
             );
         }
     }))
 }
 
-fn known_sound(codec: &str) -> bool {
-    codec.starts_with("pcm_")
-        || matches!(
-            codec,
-            "aac"
-                | "mp3"
-                | "mp2"
-                | "ac3"
-                | "eac3"
-                | "dts"
-                | "truehd"
-                | "opus"
-                | "vorbis"
-                | "flac"
-                | "alac"
-                | "wmav2"
-                | "adpcm_ms"
-                | "adpcm_ima_wav"
+/// The name to show for sound that can be read. Only formats that were checked get in.
+fn sound_name(codec: &str) -> Option<&'static str> {
+    Some(match codec {
+        "aac" => "AAC",
+        "mp3" => "MP3",
+        "mp2" => "MP2",
+        "ac3" => "AC-3",
+        "eac3" => "E-AC-3",
+        "dts" => "DTS",
+        "truehd" => "TrueHD",
+        "opus" => "Opus",
+        "vorbis" => "Vorbis",
+        "flac" => "FLAC",
+        "alac" => "Apple Lossless",
+        "wmav2" => "WMA",
+        "adpcm_ms" | "adpcm_ima_wav" => "ADPCM",
+        _ if codec.starts_with("pcm_") => "Uncompressed",
+        _ => return None,
+    })
+}
+
+/// A browser recording has no length until something writes it again.
+pub const NO_LENGTH: &str =
+    "Couldn’t read this video’s length or size. Try saving it again as a standard MP4.";
+
+const UNREADABLE_VIDEO: &str =
+    "Couldn’t read this video. It may be incomplete or still recording. Try a finished file.";
+
+/// Say so when a file is named as another kind than it holds. It is never read
+/// as something its name doesn't say.
+fn misnamed(p: &Path) -> Option<String> {
+    let mut head = [0; 12];
+    fs::File::open(p).ok()?.read_exact(&mut head).ok()?;
+    let (holds, ending) = match &head {
+        [0x1a, 0x45, 0xdf, 0xa3, ..] => ("a WebM or MKV video", "webm"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'A', b'V', b'I', ..] => ("an AVI video", "avi"),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => ("an MP4 or MOV video", "mp4"),
+        _ => return None,
+    };
+    let named = kind(p);
+    let same = match ending {
+        "webm" => matches!(named.as_str(), "webm" | "mkv"),
+        "mp4" => matches!(named.as_str(), "mp4" | "mov" | "m4v"),
+        _ => named == ending,
+    };
+    (!same).then(|| {
+        format!(
+            "This file is named .{named}, but it holds {holds}. Rename it to end in .{ending}, then choose it again."
         )
+    })
 }
 
 /// "00:01:02.500000000" in seconds.
@@ -824,15 +899,18 @@ fn sound(p: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
         has_audio: true,
         mp3_audio: mp3,
         plays: true,
+        shows: true,
+        heard: true,
         ..Default::default()
     })
 }
 
-/// Check a video for the trim screen.
+/// Check a video for the trim screen or the library.
 pub fn open(input: &Path) -> Result<MediaInfo> {
     probe_any(&source(input)?, &AtomicBool::new(false))
 }
 
+/// Check that a finished clip is an ordinary MP4.
 pub fn inspect(input: &Path) -> Result<MediaInfo> {
     probe(&source(input)?, &AtomicBool::new(false))
 }
@@ -968,46 +1046,82 @@ pub fn copy_lead(path: &Path, at_ms: u64) -> Result<u64> {
 }
 
 pub fn preview(path: &Path, at_ms: u64, hdr: bool) -> Result<Vec<u8>> {
-    preview_frame(path, at_ms, false, hdr)
-}
-
-/// One ready-to-paint poster. Never send the larger trimmer image to the shelf.
-pub fn thumbnail(path: &Path, at_ms: u64) -> Result<Vec<u8>> {
-    preview_frame(path, at_ms, true, false)
-}
-
-fn preview_frame(path: &Path, at_ms: u64, poster: bool, hdr: bool) -> Result<Vec<u8>> {
-    let (size, format, expected) = if poster {
-        ("320:180", "rgba", 320 * 180 * 4)
-    } else {
-        ("1280:720", "rgb24", FRAME_BYTES)
-    };
-    let filter = format!(
-        "{HOLD},fps=1000:start_time=0:round=down,trim=end_frame=1,scale={size}:force_original_aspect_ratio=decrease,{}pad={size}:(ow-iw)/2:(oh-ih)/2,setsar=1",
+    let size = "1280:720";
+    let scale = format!(
+        "scale={size}:force_original_aspect_ratio=decrease,{}pad={size}:(ow-iw)/2:(oh-ih)/2",
         to_sdr(hdr)
     );
+    let bytes = still(path, at_ms, &scale, &["-f", "rawvideo"])?;
+    if bytes.len() != FRAME_BYTES {
+        return Err(NO_FRAME.into());
+    }
+    Ok(bytes)
+}
+
+/// One small PNG in the clip's own shape, never larger than the clip itself.
+/// Never send the larger trimmer image to the shelf.
+pub fn thumbnail(path: &Path, at_ms: u64) -> Result<Vec<u8>> {
+    // About 1.5 MB of pixels at most, so a full window of these stays small.
+    let scale = format!(
+        "{}scale=w='min(540,iw)':h='min(800,ih)':force_original_aspect_ratio=decrease",
+        to_sdr(says_hdr(path))
+    );
+    let png = ["-c:v", "png", "-f", "image2pipe"];
+    let bytes = still(path, at_ms, &scale, &png)?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(NO_FRAME.into());
+    }
+    Ok(bytes)
+}
+
+/// Whether an MP4 or MOV says it is HDR, read from its own index. A wall of
+/// cards asks this for every file, and starting FFprobe for each is slow.
+fn says_hdr(path: &Path) -> bool {
+    let look = || -> std::io::Result<bool> {
+        let mut file = fs::File::open(path)?;
+        let mut head = [0; 16];
+        for _ in 0..64 {
+            file.read_exact(&mut head[..8])?;
+            let mut size = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]));
+            let mut taken = 8;
+            if size == 1 {
+                file.read_exact(&mut head[8..])?;
+                size = u64::from_be_bytes(head[8..].try_into().unwrap_or_default());
+                taken = 16;
+            }
+            let Some(rest) = size.checked_sub(taken) else {
+                break;
+            };
+            if &head[4..8] != b"moov" {
+                let rest = i64::try_from(rest).map_err(|_| std::io::ErrorKind::InvalidData)?;
+                file.seek_relative(rest)?;
+                continue;
+            }
+            let mut index = Vec::new();
+            file.take(rest.min(32 * 1024 * 1024))
+                .read_to_end(&mut index)?;
+            // colr, nclx or an iPhone's nclc, primaries, then the transfer: 16 is PQ and 18 is HLG.
+            return Ok(index.windows(12).any(|at| {
+                (at.starts_with(b"colrnclx") || at.starts_with(b"colrnclc"))
+                    && matches!(at[10..], [0, 16 | 18])
+            }));
+        }
+        Ok(false)
+    };
+    look().unwrap_or(false)
+}
+
+const NO_FRAME: &str = "Couldn’t show this frame.";
+
+fn still(path: &Path, at_ms: u64, scale: &str, output: &[&str]) -> Result<Vec<u8>> {
+    let filter =
+        format!("{HOLD},fps=1000:start_time=0:round=down,trim=end_frame=1,{scale},setsar=1");
     let path = source(path)?;
     let mut cmd = tool("ffmpeg")?;
     held_input(&mut cmd, &path, at_ms);
-    cmd.args([
-        "-map",
-        "0:V:0",
-        "-frames:v",
-        "1",
-        "-vf",
-        &filter,
-        "-pix_fmt",
-        format,
-        "-f",
-        "rawvideo",
-        "pipe:1",
-    ]);
-    let error = "Couldn’t show this frame.";
-    let bytes = run(&mut cmd, &AtomicBool::new(false), 25, |_| Ok(()), error)?;
-    if bytes.len() != expected {
-        return Err(error.into());
-    }
-    Ok(bytes)
+    cmd.args(["-map", "0:V:0", "-frames:v", "1", "-vf", &filter]);
+    cmd.args(["-pix_fmt", "rgb24"]).args(output).arg("pipe:1");
+    run(&mut cmd, &AtomicBool::new(false), 25, |_| Ok(()), NO_FRAME)
 }
 
 // Chrome's WebM recordings can have neither a seek index nor a duration.
@@ -1026,10 +1140,20 @@ pub fn prepare_input(p: &Path, cancel: &AtomicBool) -> Result<(PathBuf, Option<S
         return Err(fail.into());
     }
     let path = p.canonicalize().map_err(|_| fail)?;
-    if !disk::local(&path)
-        || !path.is_file()
-        || path.metadata().map_err(|_| fail)?.len() > 128 * 1024 * 1024
+    let size = path.metadata().map_err(|_| fail)?.len();
+    if !disk::local(&path) || !path.is_file() {
+        return Err(fail.into());
+    }
+    // A finished WebM that this can't prepare opens as it is, like an MKV.
+    if let Ok(info) = probe_any(&path, cancel)
+        && !(matches!(info.format, Some("VP8" | "VP9"))
+            && matches!(info.sound, None | Some("Opus"))
+            && size <= 128 * 1024 * 1024)
     {
+        return Ok((p.to_owned(), None));
+    }
+    cancelled(cancel)?;
+    if size > 128 * 1024 * 1024 {
         return Err(fail.into());
     }
     let dir = scratch::root()?;
@@ -1263,6 +1387,15 @@ pub fn export_as(
 /// The longest part one playing copy holds.
 const PART_MS: u64 = 60_000;
 
+/// The type the window is told for a video it plays as it is.
+pub fn media_type(p: &Path) -> &'static str {
+    if kind(p) == "webm" {
+        "video/webm"
+    } else {
+        "video/mp4"
+    }
+}
+
 /// WebView2 can't play every format the trim screen opens. Make a light copy of
 /// the part that's about to play. It never leaves the temporary folder.
 pub fn playing_copy(
@@ -1440,7 +1573,7 @@ fn encoder(
     Ok(cmd)
 }
 
-/// A new WebM. The app can't open one again, so this only checks a fresh save.
+/// Check a WebM that was just saved.
 fn probe_webm(file: &Path, cancel: &AtomicBool) -> Result<MediaInfo> {
     let info = probe_any(file, cancel)?;
     if info.format == Some("VP9") && !info.hdr {
@@ -1454,6 +1587,7 @@ pub mod ffmpeg;
 pub mod gif;
 pub mod online;
 pub mod other;
+pub mod photo;
 pub mod scratch;
 use scratch::Staging;
 #[cfg(windows)]
@@ -1509,6 +1643,25 @@ fn publish_staged(file: &Path, output: &Path, dir: &Path, cancel: &AtomicBool) -
 mod tests {
     use super::*;
     mod formats;
+
+    #[test]
+    fn every_size_on_the_screen_can_be_saved() {
+        let page = include_str!("../ui/index.html");
+        let list = page.split("id=\"clipUnder\"").nth(1).unwrap();
+        let sizes: Vec<u32> = list[..list.find("</select>").unwrap()]
+            .split("value=\"")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap().parse().unwrap())
+            .collect();
+        assert!(sizes.len() > 2);
+        for under in sizes {
+            let finish = Finish {
+                under,
+                ..Finish::default()
+            };
+            assert!(finish.check(Mode::Precise).is_ok(), "{under}");
+        }
+    }
 
     struct Fixture(PathBuf);
     impl Fixture {
@@ -2429,6 +2582,34 @@ mod tests {
         assert_eq!(moved, plain);
     }
 
+    fn png_size(png: &[u8]) -> (u32, u32) {
+        let at = |n: usize| u32::from_be_bytes(png[n..n + 4].try_into().unwrap());
+        (at(16), at(20))
+    }
+
+    #[test]
+    fn posters_keep_the_shape_of_the_clip() {
+        let tmp = Fixture::new();
+        // Tall, wide, square, very wide, and one smaller than a poster.
+        for (size, poster) in [
+            ("1080x1920", (450, 800)),
+            ("1920x1080", (540, 304)),
+            ("1000x1000", (540, 540)),
+            ("1920x80", (540, 23)),
+            ("96x160", (96, 160)),
+        ] {
+            let path = tmp.0.join(format!("{size}.mp4"));
+            let mut cmd = tool("ffmpeg").unwrap();
+            cmd.args(["-f", "lavfi", "-i"])
+                .arg(format!("testsrc2=s={size}:r=5:d=1"))
+                .args(["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+            assert!(cmd.arg(&path).status().unwrap().success());
+            let png = thumbnail(&path, 300).unwrap();
+            assert_eq!(png_size(&png), poster, "{size}");
+            assert!(png.len() < 2 * 1024 * 1024);
+        }
+    }
+
     #[test]
     fn inspect_preview_copy_and_precise_boundaries() {
         let tmp = Fixture::new();
@@ -2441,8 +2622,7 @@ mod tests {
         let frame = preview(&src, 3600, false).unwrap();
         assert_eq!(frame.len(), FRAME_BYTES);
         let poster = thumbnail(&src, 3600).unwrap();
-        assert_eq!(poster.len(), 320 * 180 * 4);
-        assert!(poster.chunks_exact(4).all(|pixel| pixel[3] == 255));
+        assert_eq!(png_size(&poster), (320, 180));
         assert!(frame[1] > 200);
         let cancel = AtomicBool::new(false);
         for mode in [Mode::FastCopy, Mode::Precise, Mode::Compact] {

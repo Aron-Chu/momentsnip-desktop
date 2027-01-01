@@ -1,0 +1,131 @@
+/* How things move. One spring for shape and place, one settle for size, colour and fading, one quick press.
+   Everything here is a transition where it can be, so a second click turns it round halfway instead of
+   waiting for it. Windows with animations off gets none of it: see the last block. */
+:root{
+ /* A mass on a spring (damping .72): about 4% past the mark, then still. */
+ --ms-spring:linear(0,.053,.178,.333,.491,.636,.758,.855,.927,.978,1.01,1.029,1.037,1.038,1.035,1.03,1.024,1.018,1.013,1.008,1.005,1.002,1);
+ /* The same spring without the bounce. */
+ --ms-settle:linear(0,.081,.24,.409,.558,.678,.77,.838,.887,.922,.947,.964,.976,.984,.989,.993,1);
+ --ms-spring-t:440ms; --ms-settle-t:320ms; --ms-press-t:90ms; --ms-out:140ms;
+ interpolate-size:allow-keywords;
+}
+
+/* The chosen one has a single highlight that slides to it, instead of one going out and another coming on. */
+@supports(anchor-name:--a){
+ #shelfSizes label:has(:checked){anchor-name:--size}
+ #shelf .ms-tree button[aria-current=true]{anchor-name:--folder}
+ .pickOne.at{anchor-name:--choice}
+ #want .radio:has(:checked){anchor-name:--want}
+ .kinds .radio:has(:checked){anchor-name:--kind}
+ #shelfSizes,#shelf .ms-tree nav,.pickList,#want,.kinds{position:relative}
+ .pickList{position:fixed}
+ :is(#shelfSizes,#shelf .ms-tree nav,.pickList,#want,.kinds)::before{content:"";position:absolute;z-index:0;inset:anchor(top) anchor(right) anchor(bottom) anchor(left);pointer-events:none}
+ #shelfSizes::before{position-anchor:--size;border-radius:7px;background:var(--ms-paper)}
+ #shelf .ms-tree nav::before{position-anchor:--folder;border-radius:9px;background:var(--ms-well)}
+ .pickList::before{position-anchor:--choice;border-radius:8px;background:var(--ms-paper)}
+ #want::before{position-anchor:--want}
+ .kinds::before{position-anchor:--kind}
+ :is(#want,.kinds)::before{border:1px solid var(--ms-text);border-radius:var(--ms-r-control);background:var(--ms-well)}
+ #shelfSizes label:has(:checked),#shelf .ms-tree button[aria-current=true],.pickOne.at{background:none}
+ :is(#want,.kinds) .radio{position:relative;z-index:1}
+ :is(#want,.kinds) .radio:has(:checked){background:none;border-color:transparent}
+ #shelf .ms-tree nav>*{position:relative;z-index:1}
+ #shelf .ms-tree nav button[data-folder].over{background:var(--ms-paper)}
+}
+@media(forced-colors:active){:is(#shelfSizes,#shelf .ms-tree nav,.pickList,#want,.kinds)::before{display:none}#want .radio:has(:checked),.kinds .radio:has(:checked){border-color:Highlight}}
+
+@media(prefers-reduced-motion:no-preference){
+ /* ---------- Press: down at once, back on the spring ---------- */
+ button,.pick,.stubbox+.punch{transition:background-color var(--ms-ui),border-color var(--ms-ui),color var(--ms-ui),opacity var(--ms-ui),filter var(--ms-ui),scale var(--ms-spring-t) var(--ms-spring)}
+ button:active:not([aria-disabled=true],:disabled,.handle,.shelfPlay){transform:none;scale:.965;transition-duration:var(--ms-ui),var(--ms-ui),var(--ms-ui),var(--ms-ui),var(--ms-ui),var(--ms-press-t)}
+ :is(.ways,.film) button:active{scale:.985}
+ label:active>.stubbox+.punch{scale:.86;transition-duration:var(--ms-press-t)}
+ .radio input::after{transition:scale var(--ms-spring-t) var(--ms-spring)}
+ label:active>input[type=radio]{scale:.9}
+ .radio input{transition:background-color var(--ms-ui),border-color var(--ms-ui),scale var(--ms-spring-t) var(--ms-spring)}
+ .sw::after{transition:translate var(--ms-spring-t) var(--ms-spring),width var(--ms-press-t),background-color var(--ms-ui)}
+ .sw:active:not(:disabled)::after{width:18px}
+ .sw:checked:active:not(:disabled)::after{translate:10px 0}
+ .pickIcon,.shelfDots svg{transition:rotate var(--ms-spring-t) var(--ms-spring)}
+ .pickArrow{transition:transform var(--ms-spring-t) var(--ms-spring)}
+ #what .icon{transition:rotate var(--ms-spring-t) var(--ms-spring)}
+
+ /* ---------- One highlight, gliding ---------- */
+ :is(#shelfSizes,#shelf .ms-tree nav,#want,.kinds)::before{transition:inset var(--ms-spring-t) var(--ms-spring)}
+ .pickList::before{transition:inset 180ms var(--ms-settle)}
+ #shelfSizes label,#shelf .ms-tree button{transition:color 200ms,background-color var(--ms-ui),scale var(--ms-spring-t) var(--ms-spring)}
+
+ /* ---------- Grow from what was pressed ---------- */
+ /* The menu starts as wide as its button and as short as one line, then takes its own shape. The words follow. */
+ .pickList,#shelfMenu{animation:none!important;opacity:0;clip-path:inset(0 calc(100% - var(--from,150px)) calc(100% - 40px) 0 round 9px);translate:0 -10px;
+  transition:clip-path var(--ms-out) var(--ms-ease),opacity var(--ms-out),translate var(--ms-out),overlay var(--ms-out) allow-discrete,display var(--ms-out) allow-discrete}
+ .pickList:popover-open,#shelfMenu:popover-open{opacity:1;clip-path:inset(-60px -60px -80px -60px round 14px);translate:0 0;
+  transition:clip-path var(--ms-settle-t) var(--ms-settle),opacity 80ms,translate var(--ms-spring-t) var(--ms-spring),overlay var(--ms-out) allow-discrete,display var(--ms-out) allow-discrete}
+ @starting-style{.pickList:popover-open,#shelfMenu:popover-open{opacity:0;clip-path:inset(0 calc(100% - var(--from,150px)) calc(100% - 40px) 0 round 9px);translate:0 -10px}}
+ :is(.pickOne,.pickHead,#shelfMenu button){animation:words 220ms var(--ms-settle) backwards;animation-delay:min(calc(40ms + var(--n,0)*14ms),180ms)}
+ @keyframes words{from{opacity:0;translate:0 -6px}}
+
+ /* The folder pill becomes the folder panel. */
+ .shelfRail{transition:height var(--ms-settle-t) var(--ms-settle),width var(--ms-spring-t) var(--ms-spring),border-radius var(--ms-settle-t),background-color var(--ms-ui),border-color var(--ms-ui),box-shadow var(--ms-settle-t)}
+ .shelfRail :is(nav,.ms-new,.shelfFoot){transition:opacity 160ms,visibility 160ms,translate var(--ms-spring-t) var(--ms-spring)}
+ .shelfRail .ms-picker svg:last-child{transition:transform var(--ms-spring-t) var(--ms-spring)}
+ @media(max-width:1080px){
+  #shelf:not(.samples) .shelfRail:not(:has(.expanded,.lifting)) :is(nav,.ms-new,.shelfFoot){opacity:0;translate:0 -8px}
+  .shelfRail:has(.expanded) :is(nav,.ms-new,.shelfFoot){transition-delay:50ms}
+  .shelfRail:has(.expanded) .shelfFoot{transition-delay:90ms}
+ }
+
+ /* The Save as ticket drops out of its button, and goes back into it. */
+ .drop{transform-origin:calc(100% - 150px) 0;opacity:0;scale:.94 .8;translate:0 -12px;pointer-events:none;
+  transition:opacity var(--ms-out),scale var(--ms-out) var(--ms-ease),translate var(--ms-out) var(--ms-ease),display var(--ms-out) allow-discrete}
+ .drop:not([hidden]){opacity:1;scale:1;translate:0 0;pointer-events:auto;
+  transition:opacity 90ms,scale var(--ms-spring-t) var(--ms-spring),translate var(--ms-spring-t) var(--ms-spring)}
+ @starting-style{.drop:not([hidden]){opacity:0;scale:.94 .8;translate:0 -12px}}
+ .drop:not([hidden]) .choices>*{animation:words 260ms var(--ms-settle) backwards;animation-delay:calc(50ms + min(sibling-index(),7)*22ms)}
+
+ /* Sheets come from the side of the control that opened them. motion.js says which. */
+ dialog:not(#shelf,#viewer){opacity:0;scale:.95;translate:calc(var(--dx,0px)*.14) calc(var(--dy,60px)*.14);
+  transition:opacity var(--ms-out),scale var(--ms-out) var(--ms-ease),translate var(--ms-out) var(--ms-ease),overlay var(--ms-out) allow-discrete,display var(--ms-out) allow-discrete}
+ dialog:not(#shelf,#viewer)[open]{opacity:1;scale:1;translate:0 0;
+  transition:opacity 120ms,scale var(--ms-spring-t) var(--ms-spring),translate var(--ms-spring-t) var(--ms-spring),overlay var(--ms-out) allow-discrete,display var(--ms-out) allow-discrete}
+ @starting-style{dialog:not(#shelf,#viewer)[open]{opacity:0;scale:.95;translate:calc(var(--dx,0px)*.14) calc(var(--dy,60px)*.14)}}
+ dialog:not(#shelf,#viewer)::backdrop{background:rgb(11 11 13/0);transition:background-color var(--ms-out),overlay var(--ms-out) allow-discrete,display var(--ms-out) allow-discrete}
+ dialog:not(#shelf,#viewer)[open]::backdrop{background:rgb(11 11 13/.7);transition-duration:220ms}
+ @starting-style{dialog:not(#shelf,#viewer)[open]::backdrop{background:rgb(11 11 13/0)}}
+
+ /* The library opens out of its own button, wherever that is. */
+ #shelf[open]{animation:open-out var(--ms-settle-t) var(--ms-settle)}
+ @keyframes open-out{from{clip-path:inset(var(--it,40%) var(--ir,40%) var(--ib,40%) var(--il,40%) round 10px)}to{clip-path:inset(0 round 0)}}
+ #shelf[open]>.ms-library{animation:shelfIn 260ms var(--ms-settle) 60ms backwards}
+
+ /* ---------- Things that open in place push the rest along ---------- */
+ #linkForm>:is(#wholeMore,#soundMore,#partMore,#compactBox,#linkAutoBox,#linkFound,#linkNext){overflow:clip;overflow-clip-margin:6px;height:auto;
+  transition:height var(--ms-settle-t) var(--ms-settle),margin var(--ms-settle-t) var(--ms-settle),opacity 200ms 60ms,translate var(--ms-spring-t) var(--ms-spring)}
+ @starting-style{#linkForm>:is(#wholeMore,#soundMore,#partMore,#compactBox,#linkAutoBox,#linkFound,#linkNext){height:0;margin-top:-12px;opacity:0;translate:0 -8px}}
+
+ /* ---------- Library ---------- */
+ #shelf .ms-bulk{animation:dockIn var(--ms-spring-t) var(--ms-spring)}
+ @keyframes dockIn{from{opacity:0;transform:translate(-50%,36px) scale(.94)}}
+ .shelfShot{transition:transform var(--ms-spring-t) var(--ms-spring),filter 260ms,scale var(--ms-spring-t) var(--ms-spring)}
+ #shelfFiles li:hover .shelfShot{transform:translateY(-4px) scale(1.012)}
+ #shelfFiles li:has(.shelfPlay:active) .shelfShot{scale:.98;transition-duration:var(--ms-spring-t),260ms,var(--ms-press-t)}
+ :is(.ms-check[aria-checked=true] .punch,.stubbox:checked+.punch){animation:punched var(--ms-spring-t) var(--ms-spring)}
+ @keyframes punched{from{transform:scale(.7) rotate(-9deg)}}
+ .shelfCopied{animation:stamp 360ms var(--ms-spring)}
+ .shelfStar[aria-pressed=true] svg{animation:star var(--ms-spring-t) var(--ms-spring)}
+ @keyframes star{from{transform:scale(.6) rotate(-30deg)}}
+
+ /* ---------- Trim and save ---------- */
+ .handle .tag{transition:scale var(--ms-spring-t) var(--ms-spring),background-color var(--ms-ui)}
+ .handle.dragging .tag{scale:1.14}
+ #welcome,#online,#editor{animation:enter var(--ms-settle-t) var(--ms-settle)}
+ .ways button svg,.sites .icon{transition:rotate var(--ms-spring-t) var(--ms-spring),scale var(--ms-spring-t) var(--ms-spring)}
+ .ways button:is(:hover,:focus-visible) svg{rotate:-7deg;scale:1.12}
+ /* A save is stamped, then its ticket settles. */
+ .savedhead .icon{animation:stamp 460ms var(--ms-spring)}
+ @keyframes stamp{from{opacity:0;transform:scale(2.6) rotate(-24deg)}35%{opacity:1}}
+ .drop.done:not([hidden]) .band strong{animation:words 240ms var(--ms-settle)}
+ .drop.done:not([hidden]){animation:torn 520ms var(--ms-spring)}
+ @keyframes torn{from{rotate:-2.2deg}}
+}
+@media(prefers-reduced-motion:reduce){::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}}

@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { inDesktop } from '../features/quickEditor/here';
 import { prefersReducedMotion } from '../features/quickEditor/motion';
 import { SuIcon } from './icons';
+import type { Example } from './rows';
 
 /** One clip the front can show: wide behind everything, and tall in the row. */
 export type Shot = {
@@ -13,10 +15,14 @@ export type Shot = {
   focus?: number;
 };
 
-/** What the places without a clip need from around them. */
-export const Shelf = createContext<{ still?: string; dropping: boolean; rows: ReadonlyArray<{ key: string; name: string; wide: string | null; tall: string | null }>; open: (key: string) => void }>({ dropping: false, rows: [], open: () => {} });
+/** Files are being dragged over the window. */
+export const Dropping = createContext(false);
 
-const bare = (name: string) => name.replace(/\.[^.]+$/, '');
+export const exampleShot = (e: Example): Shot => ({ id: e.id, name: e.name, wide: e.still, film: e.film, focus: e.focus });
+/** Whose footage it is, wherever it is on show. */
+export const Credit = ({ of }: { of: readonly Example[] }) => (of.length ? (
+  <p className="credit">{of.map((e) => `${e.name} by ${e.by}`).join('; ')}. <a className="link" href={inDesktop ? of[0].source : './MEDIA-NOTICE.txt'} target="_blank" rel="noopener noreferrer">{inDesktop ? 'See the source' : 'Credits'}</a></p>
+) : null);
 
 /** The film over its own still. The tall tile gets the same moment, so the two always match. */
 function Film({ shot, on, play, tall, onEnd }: { shot: Shot; on: boolean; play: boolean; tall: RefObject<HTMLCanvasElement | null>; onEnd: () => boolean }) {
@@ -87,7 +93,7 @@ export default function Front({ label, named = false, title, children, shots, at
   row?: { title?: string; verb: string };
   foot?: ReactNode; busy?: boolean; onOpen: (id: string) => void;
 }) {
-  const { dropping } = useContext(Shelf);
+  const dropping = useContext(Dropping);
   const tall = useRef<HTMLCanvasElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const wait = useRef(0);
@@ -154,23 +160,5 @@ export default function Front({ label, named = false, title, children, shots, at
         ) : null}
       </section>
     </>
-  );
-}
-
-/** The same front for a place that works on a clip and has none yet. */
-export function NoClip({ title, onOpen, children }: { title: string; onOpen: () => void; children: ReactNode }) {
-  const { still, rows, open } = useContext(Shelf);
-  const [at, setAt] = useState<string | null>(null);
-  const shots: Shot[] = rows.length ? rows.slice(0, 5).map((r) => ({ id: r.key, name: bare(r.name), wide: r.wide, tall: r.tall })) : [{ id: '', name: '', wide: still ?? null }];
-  return (
-    <Front label="Start" title={title} shots={shots} at={shots.find((s) => s.id === at)?.id ?? shots[0].id} onAt={setAt} onOpen={open}
-      row={rows.length ? { title: 'Or carry on with one of these', verb: 'Open' } : undefined}>
-      <p>{children}</p>
-      <div className="row">
-        <button type="button" className="pri" onClick={onOpen}><SuIcon name="plus" size={18} />Open a clip</button>
-        {/* After a reload the clip is closed but the edit is still there. */}
-        {rows.length ? <a className="sec" href="#clips"><SuIcon name="grid" size={17} />Go to your saved clips</a> : null}
-      </div>
-    </Front>
   );
 }

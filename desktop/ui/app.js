@@ -7,7 +7,7 @@ const LINK_RANGE_ERROR = 'Choose a section from 1 to 60 seconds long. Use times 
 const BUSY_NOTE = 'Tiltup already has a clip open. Close that Tiltup window, then choose Edit in Tiltup again.';
 const READ_NOTE = 'Tiltup couldn’t read the saved clip. Your clip is saved.';
 const OPEN_NOTE = 'Tiltup didn’t open. Your clip is saved. Try Edit in Tiltup again.';
-const LINK_INVALID = /^(That link can.t be used|Paste a full HTTPS link)/;
+const LINK_INVALID = /^(That link can.t be used|That page isn.t one video|Paste a full HTTPS link)/;
 const LINK_TOO_BIG = /section is over 128/;
 
 let source = null, start = 0, end = 0, playhead = 0, busy = false, cancelling = false;
@@ -22,7 +22,12 @@ const format = () => picked('format');            // video, gif, sound or pictur
 const compact = () => format() === 'video' && picked('mode') === 'compact';
 const precise = () => format() === 'video' && picked('mode') !== 'copy';
 const isGif = () => format() === 'gif';
-const saveLabel = () => ({video:'Save clip…', gif:'Save GIF…', sound:'Save sound…', picture:'Save picture…'})[format()];
+// Once one part is saved, the next goes beside it without asking. A label ends in … when the Windows box will open.
+let placed = '';  // the name of the last part
+let placedKind = '';  // what it was: the first GIF after a video isn’t the next GIF
+let pictureAt = 0;  // the frame the last picture was of
+const saveLabel = () => placed ? (placedKind === format() ? 'Save next ' : 'Save ') + ({video:placedKind === 'video' ? 'part' : 'clip', gif:'GIF'}[format()] || format())
+  : ({video:'Save clip…', gif:'Save GIF…', sound:'Save sound…', picture:'Save picture…'})[format()];
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(n, lo));
 const pad = n => String(n).padStart(2,'0');
 function stamp(ms) {
@@ -169,6 +174,7 @@ async function checkSetup(probe = false) {
   try {
     const answer = await (probe ? invoke('setup_status', {probe: true}) : invoke('setup_status'));
     setup = answer && typeof answer === 'object' ? answer : null;
+    if (typeof setup?.version === 'string') $('version').textContent = setup.version;
   } catch { setup = null; }
   return setup;
 }
@@ -189,8 +195,14 @@ function renderTools(card) {
   toolRow('nodeRow', 'nodeState', node === 'ok', node === 'ok' ? 'Ready' : node === 'old'
     ? (Number.isInteger(setup.node_major) ? `Version ${setup.node_major} found. Needs 22 or later.` : 'Couldn’t check the version. Needs 22 or later.')
     : 'Not found');
-  const bytes = (Array.isArray(setup.wanted) ? setup.wanted : []).reduce((sum, [, n]) => sum + n, 0);
-  $('toolsFine').textContent = `Downloads ${bytes ? 'about ' + sizeText(bytes) : 'what’s missing'} from the tools’ own pages on GitHub and nodejs.org, which see your IP address. Momentsnip checks every file before using it.`;
+  // The start screen gets FFmpeg alone. The link screen gets what links need too.
+  const alone = card.id === 'setup';
+  for (const id of ['ytdlpRow', 'nodeRow', 'handYtdlp', 'handNode', 'revealTools']) $(id).hidden = alone;
+  const bytes = (Array.isArray(setup.wanted) ? setup.wanted : []).reduce((sum, [id, n]) => alone && id !== 'ffmpeg' ? sum : sum + n, 0);
+  const size = bytes ? 'about ' + sizeText(bytes) : 'what’s missing';
+  $('toolsFine').textContent = alone
+    ? `Downloads ${size} from FFmpeg’s Windows page on GitHub, which sees your IP address. Momentsnip checks the file before using it.`
+    : `Downloads ${size} from the tools’ own pages on GitHub and nodejs.org, which see your IP address. Momentsnip checks every file before using it.`;
 }
 function renderStart() {
   const missing = ffmpegMissing();
@@ -216,6 +228,7 @@ function renderLinkSetup() {
     if (!busy) save.removeAttribute('aria-disabled');
   }
 }
+const FFMPEG_READY = 'FFmpeg is ready. Open a video to trim it. Links need two more tools.';
 async function getTools() {
   if (busy) return;
   const card = $('tools').parentElement, stop = $('stopTools');
@@ -248,7 +261,7 @@ async function getTools() {
     }
     getting = tool;
   };
-  try { await invoke('set_up_tools', {updates}); }
+  try { await invoke('set_up_tools', {links:card.id !== 'setup', updates}); }
   catch (err) { error = String(err); }
   updates.onmessage = () => {};
   await checkSetup();
@@ -259,8 +272,8 @@ async function getTools() {
   renderStart();
   if (screenNow() === 'link') renderLinkSetup();
   if (error === null && card.hidden) {
-    say(linkToolsMissing() ? 'FFmpeg is ready.' : 'Everything is set up.', 'ok');
-    focusEl(card.id === 'setup' ? $('startUrl') : $('url'));
+    say(linkToolsMissing() ? FFMPEG_READY : 'Everything is set up.', 'ok');
+    focusEl(card.id !== 'setup' ? $('url') : linkToolsMissing() ? $('browse') : $('startUrl'));
   } else {
     if (error && error !== 'Cancelled') { fill($('toolsError'), 'danger', error); $('toolsError').hidden = false; }
     say(error === 'Cancelled' ? 'Setup cancelled. Tools that were ready are kept.' : '');
@@ -365,9 +378,8 @@ $('stopTools').onclick = async () => {
   stop.textContent = 'Cancelling…';
   try { await invoke('cancel'); } catch { /* setup reports its own outcome */ }
 };
+// The cut stays open behind the setup card. Resume trim brings it back.
 function showFfmpegSetup() {
-  source = null;
-  token++;
   showScreen('start');
   renderStart();
   showAlert('start', badFfmpeg() ? 'FFmpeg needs replacing. Choose Set up.' : 'FFmpeg isn’t set up yet.');
@@ -444,6 +456,7 @@ function inBox() {
 function showFrame() {
   const [x, y, w, h] = inBox();
   $('frame').getContext('2d').drawImage(scratch, x, y, w, h, 0, 0, w, h);
+  if (ticketOpen()) paintKinds();
 }
 function paintRgb(canvas, data) {
   if (data.length !== WIDE*TALL*3) throw Error('Unexpected preview size.');
@@ -582,6 +595,9 @@ function positionNeedle() {
   $('scrub').value = playhead;
   $('scrub').setAttribute('aria-valuetext', spoken(playhead));
   $('needle').style.left = pct(playhead);
+  playWords();
+  // Another frame is another picture.
+  if (format() === 'picture' && playhead !== pictureAt && $('save').classList.contains('again')) { pictureAt = playhead; invalidate(); }
 }
 function seek(ms) {
   endPlay();
@@ -592,9 +608,15 @@ function seek(ms) {
   showTime();
   requestFrame();
 }
+// Times on the strip and lengths read the way people say them: "7.8 s", then "1:35.5".
+function lengthText(ms) {
+  if (ms < 60000) return Number((ms / 1000).toFixed(3)) + ' s';
+  const [clock, part] = stamp(ms).replace(/^0(?=\d:)/, '').split('.');
+  return part === '000' ? clock : clock + '.' + part.replace(/0+$/, '');
+}
 function showTime() {
   $('time').textContent = (playhead > source.duration - 80 ? 'Near end · ' : '') + stamp(playhead);
-  if (format() === 'picture') $('length').textContent = stamp(playhead);
+  if (format() === 'picture') { $('length').textContent = stamp(playhead); placeLength(); }
 }
 function setSlider(el, now, min, max) {
   el.setAttribute('aria-valuenow', now);
@@ -605,6 +627,7 @@ function setSlider(el, now, min, max) {
 // The start and end times are the handles, as in the extension: lime tags on the clip's two corners.
 // The edge under each one can be pulled too. At a tight range the edges part to 16 px, and near the
 // ends of the strip a tag moves in, so both stay whole and in reach.
+let tagSpots = [0, 0, 0, 0];   // left edge and width of each time, along the strip
 function placeHandles() {
   const a = clamp((start - origin) / span, 0, 1), b = clamp((end - origin) / span, 0, 1);
   const push = Math.max(0, (16 - (b - a) * ($('rail').clientWidth || 1)) / 2);
@@ -614,11 +637,26 @@ function placeHandles() {
   from.textContent = hoverLabel(start);
   to.textContent = hoverLabel(end);
   const w = $('rail').clientWidth, half = $('left').clientWidth / 2, one = from.offsetWidth, two = to.offsetWidth;
-  const x = clamp(a * w - one, -half, w + half - two - TAG_GAP - one);
+  const x = clamp(a * w - one, 0, w - two - TAG_GAP - one), y = clamp(b * w, x + one + TAG_GAP, w - two);
   from.style.left = x - a * w + push + half + 'px';
-  to.style.left = clamp(b * w, x + one + TAG_GAP, w + half - two) - b * w - push + half + 'px';
+  to.style.left = y - b * w - push + half + 'px';
+  tagSpots = [x, one, y, two];
+  // The box for typing a time opens on the time itself.
+  const wide = $('start').offsetWidth;
+  $('start').style.left = clamp(x + one - wide, 0, w - wide) + 'px';
+  $('end').style.left = clamp(y, 0, w - wide) + 'px';
   $('selection').style.left = a * 100 + '%';
   $('selection').style.width = (b - a) * 100 + '%';
+  placeLength();
+}
+// The clip's length sits between its two times, or beside them when they are too close together.
+// For a picture it is the moment being saved, under the playhead.
+function placeLength() {
+  const label = $('lengthSpot'), w = $('rail').clientWidth, own = label.offsetWidth, [x, one, y, two] = tagSpots, gap = 10;
+  label.style.left = (format() === 'picture' ? clamp((playhead - origin) / span * w - own / 2, 0, w - own)
+    : y - x - one >= own + gap * 2 ? (x + one + y - own) / 2
+    : w - y - two >= own + gap ? y + two + gap
+    : Math.max(0, x - own - gap)) + 'px';
 }
 let hoverAt = null;
 function setHover(at) {
@@ -628,11 +666,22 @@ function setHover(at) {
   if (at !== null) $('hoverline').style.left = pct(at);
   redrawRuler();
 }
+// Closing the window asks first while a cut isn’t saved. The program has to know before that.
+let toldCut = false;
+function tellCut() {
+  if (cutUnsaved() === toldCut) return;
+  toldCut = !toldCut;
+  void invoke('unsaved_cut', {held:toldCut})?.catch?.(() => {});
+}
 function render() {
+  tellCut();
   $('start').value = stamp(start);
   $('end').value = stamp(end);
-  $('length').textContent = stamp(format() === 'picture' ? playhead : end - start);
+  $('length').textContent = format() === 'picture' ? stamp(playhead) : lengthText(end - start);
   placeHandles();
+  const whole = start === 0 && end === source.duration;
+  if (whole && document.activeElement === $('reset')) focusEl($('left'));
+  $('reset').hidden = whole;
   $('zoomRange').hidden = source.duration < LONG || (span === source.duration && (end-start)*3 >= source.duration);
   if (!$('findMoment').hidden) {
     $('overview').max = source.duration - (end-start);
@@ -713,17 +762,6 @@ const redrawRuler = () => { cancelAnimationFrame(rulerFrame); rulerFrame = reque
 new ResizeObserver(redrawRuler).observe($('ruler'));
 new ResizeObserver(() => { redrawFilm(); if (source) placeHandles(); }).observe($('rail'));
 matchMedia('(forced-colors: active)').addEventListener('change', () => { redrawRuler(); redrawFilm(); });
-// In a small window the kind of file sits in the bar beside Save, so both stay in view.
-// It moves in the page itself, so Tab still follows what is on screen.
-const smallWindow = matchMedia('(max-width:899.98px),(max-height:619.98px)');
-function placeFormat() {
-  const format = $('format'), held = format.contains(document.activeElement) ? document.activeElement : null;
-  if (smallWindow.matches) document.querySelector('.actionbar .savewrap').before(format);
-  else document.querySelector('.choices').prepend(format);
-  held?.focus({preventScroll:true});
-}
-smallWindow.addEventListener('change', placeFormat);
-placeFormat();
 
 /* ---------- Range changes ---------- */
 function setAgain(screen, on) {
@@ -731,6 +769,10 @@ function setAgain(screen, on) {
   if (!on && save.dataset.refused) return;
   save.classList.toggle('again', on);
   save.textContent = screen === 'link' ? linkLabel(on) : on ? 'Save again…' : saveLabel();
+  if (screen === 'editor') {
+    $('saveAs').hidden = on || !placed;
+    save.title = on || !placed ? '' : `Goes beside ${placed}, with the next number`;
+  }
 }
 function hideSaved(screen) {
   if (waitingForEditor?.screen === screen) cancelRetry();
@@ -738,14 +780,85 @@ function hideSaved(screen) {
   if (card.hidden) return;
   if (card.contains(document.activeElement)) focusEl($(screen === 'editor' ? 'save' : 'linkSave'));
   card.hidden = true;
+  if (screen === 'editor' && $('drop').classList.contains('done')) closeTicket();
 }
 function invalidate() {
   dropGif();
+  if (!$('result').hidden && $('status').textContent.startsWith('Saved ')) say('');  // it was about the cut before this change
   hideSaved('editor');
   setAgain('editor', false);
   clearAlert('editor');
 }
+/* Undo for the cut. One drag, one typed time or one run of arrow keys is one step back. */
+const CUT_STEPS = 100, KEY_RUN = 800;
+let past = [], ahead = [];
+let cut = {start:0, end:0};       // the cut as it stands, to tell a change from a redraw
+let kept = {start:0, end:0};      // the cut this video opened with, or the one last saved
+let gesture = null, drags = 0;    // what is changing the cut, when many small changes are one
+const sameCut = (a, b) => a.start === b.start && a.end === b.end;
+// The whole video is no clip: opening it again brings it back.
+const cutUnsaved = () => !!source && !sameCut(cut, kept) && !sameCut(cut, {start:0, end:source.duration});
+function rememberCut() {
+  const now = {start, end};
+  if (sameCut(cut, now)) return;
+  const at = performance.now(), joined = gesture && rememberCut.by === gesture &&
+    (gesture.startsWith('drag') || at - rememberCut.at < KEY_RUN);
+  if (!joined) {
+    past.push({...cut, playhead});
+    if (past.length > CUT_STEPS) past.shift();
+  }
+  rememberCut.by = gesture;
+  rememberCut.at = at;
+  ahead = [];
+  cut = now;
+  $('undoCut').hidden = false;
+}
+function startDrag() { gesture = 'drag' + ++drags; }
+function endDrag() {
+  if (!gesture?.startsWith('drag')) return;
+  // A drag that came back to where it began changed nothing.
+  if (rememberCut.by === gesture && past.length && sameCut(past.at(-1), cut)) { past.pop(); renderUndo(); }
+  gesture = null;
+}
+// Many arrow presses in a row are one change.
+function byKeys(name, change) {
+  gesture = name;
+  try { change(); } finally { gesture = null; }
+}
+function forgetCuts() {
+  past = [];
+  ahead = [];
+  cut = {start, end};
+  kept = {start, end};
+  gesture = rememberCut.by = null;
+  renderUndo();
+}
+function renderUndo() {
+  const button = $('undoCut'), none = !past.length;
+  if (none && document.activeElement === button) focusEl($('left'));
+  button.hidden = none;
+}
+function undoCut(redo = false) {
+  const from = redo ? ahead : past, to = redo ? past : ahead;
+  if (busy || !source || press || gesture) return;
+  if (!from.length) { say(redo ? 'Nothing to redo.' : 'Nothing to undo.'); return; }
+  const back = from.pop();
+  to.push({start, end, playhead});
+  start = back.start;
+  end = back.end;
+  cut = {start, end};
+  rememberCut.by = null;
+  if (start < origin || end > origin + span) setView(source.duration >= LONG);
+  clearRangeError();
+  rangeChanged();
+  render();
+  renderUndo();
+  seek(back.playhead);
+  clearTimeout(lengthTimer);
+  say(`${redo ? 'Change put back' : 'Change undone'}. The clip is ${spoken(end - start)}.`);
+}
 function rangeChanged() {
+  rememberCut();
   invalidate();
   updateHint();
   clearTimeout(lengthTimer);
@@ -803,7 +916,21 @@ function stepKey(e, current) {
 function fieldValue(left, text) {
   const value = parse(text);
   if (!Number.isSafeInteger(value) || value < 0 || value > source.duration) return null;
-  return (left ? value < end : value > start) ? value : null;
+  return inside(left, value) || room(left, value) ? value : null;
+}
+const inside = (left, at) => left ? at < end : at > start;
+// How long the clip can be if it moves to start or end here. Too little room is no clip.
+function room(left, at) {
+  const length = Math.min(end - start, left ? source.duration - at : at);
+  return length < Math.min(100, source.duration) ? 0 : length;
+}
+// A time past the other end moves the whole clip there. It keeps its length.
+function moveClip(left, at) {
+  const length = room(left, at);
+  placeCut(left ? at : at - length, length, source.duration >= LONG);
+  if (!left) seek(at);
+  clearTimeout(lengthTimer);
+  say(`The clip moved here. It is ${spoken(length)}.`);
 }
 function commit(left, input) {
   if (!source || busy) return;
@@ -818,6 +945,7 @@ function commit(left, input) {
     say('That time wasn’t valid, so the previous time is back.');
     return;
   }
+  if (!inside(left, value)) return moveClip(left, value);
   update(left, value);
 }
 
@@ -852,7 +980,7 @@ function drawRange(from, to) {
   seek(to < from ? start : end);
 }
 $('rail').addEventListener('pointerdown', e => {
-  if (!source || e.button !== 0 || e.target.closest('.handle')) return;
+  if (!source || e.button !== 0 || e.target.closest('.handle,.typed')) return;
   e.preventDefault();
   pointerFocus();
   // Arrow keys now move what was clicked: the preview, not the clip start.
@@ -868,11 +996,12 @@ $('rail').addEventListener('pointermove', e => {
     if (!press.drawing) {
       if (busy || Math.abs(e.clientX - press.x) < DRAG_PX) return;
       press.drawing = true;
+      startDrag();
       $('rail').classList.add('drawing');
     }
     return drawRange(press.at, timeAt(e.clientX));
   }
-  if (!source || e.pointerType === 'touch' || e.buttons || e.target.closest('.handle')) return setHover(null);
+  if (!source || e.pointerType === 'touch' || e.buttons || e.target.closest('.handle,.typed')) return setHover(null);
   $('rail').classList.toggle('onneedle', onNeedle(e.clientX));
   setHover(timeAt(e.clientX));
 });
@@ -881,6 +1010,7 @@ function endPress(e, cancelled) {
   const p = press;
   press = null;
   $('rail').classList.remove('drawing');
+  endDrag();
   if (!cancelled && !p.drawing && !p.scrub) seek(p.at);
 }
 $('rail').addEventListener('pointerup', e => endPress(e, false));
@@ -896,6 +1026,7 @@ function placeCut(at, length, detail) {
   render();
   seek(start);
 }
+$('undoCut').onclick = () => undoCut();
 $('reset').onclick = () => {
   if (busy || !source) return;
   placeCut(0, source.duration, false);
@@ -909,14 +1040,14 @@ $('zoomRange').onclick = () => {
 };
 $('overview').oninput = () => {
   if (busy || !source) return;
-  placeCut(Number($('overview').value), end-start, true);
+  byKeys('overview', () => placeCut(Number($('overview').value), end-start, true));
 };
 $('overview').onkeydown = e => {
   if (busy || !source) return;
   const at = stepKey(e, start);
   if (at === null) return;
   e.preventDefault();
-  placeCut(clamp(at,0,source.duration-(end-start)),end-start,true);
+  byKeys('overview', () => placeCut(clamp(at,0,source.duration-(end-start)),end-start,true));
 };
 $('jumpApply').onclick = () => {
   if (busy || !source) return;
@@ -948,6 +1079,7 @@ for (const left of [true, false]) {
     const rail = $('rail').getBoundingClientRect();
     grab = e.clientX - (rail.left + ((left ? start : end) - origin) / span * rail.width);
     from = e.clientX;
+    startDrag();
     handle.setPointerCapture(e.pointerId);
     pointerFocus();
     handle.classList.add('dragging');
@@ -968,15 +1100,16 @@ for (const left of [true, false]) {
     focusEl(input);
     input.select();
   });
-  handle.addEventListener('lostpointercapture', () => handle.classList.remove('dragging'));
+  handle.addEventListener('lostpointercapture', () => { handle.classList.remove('dragging'); endDrag(); });
   handle.addEventListener('keydown', e => {
     if (busy || !source) return;
+    if (e.key === 'Enter') { e.preventDefault(); focusEl(input); input.select(); return; }
     const value = stepKey(e, left ? start : end);
     if (value === null) return;
     e.preventDefault();
     // Home and End look at the far end of the video. They never drag an end across the clip.
     if (e.key === (left ? 'End' : 'Home')) seek(value);
-    else update(left, value);
+    else byKeys(left ? 'left' : 'right', () => update(left, value));
   });
   input.addEventListener('input', () => {
     if (!source) return;
@@ -988,8 +1121,8 @@ for (const left of [true, false]) {
     } else clearRangeError();
   });
   input.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(left, input); }
-    else if (e.key === 'Escape' && source) { render(); clearRangeError(); }
+    if (e.key === 'Enter') { e.preventDefault(); commit(left, input); focusEl(handle); }
+    else if (e.key === 'Escape' && source) { render(); clearRangeError(); focusEl(handle); }
   });
   input.addEventListener('blur', () => commit(left, input));
   input.addEventListener('paste', e => {
@@ -1002,44 +1135,51 @@ for (const left of [true, false]) {
       placeCut(value, Math.min(MOMENT, end-start), true);
       return;
     }
-    if (!Number.isSafeInteger(value) || value < 0 || value > source.duration || (left ? value >= end : value <= start)) {
+    if (!Number.isSafeInteger(value) || value < 0 || value > source.duration || !inside(left, value) && !room(left, value)) {
       showRangeNotice('That link has no time inside this video.');
       return;
     }
+    if (!inside(left, value)) return moveClip(left, value);
     update(left, value);
     clearTimeout(lengthTimer);
     say('Time from the link applied. Check the frame.');
   });
   $(left ? 'markIn' : 'markOut').onclick = () => {
     if (busy || !source) return;
-    if (left ? playhead >= end : playhead <= start) showRangeNotice(ORDER_ERROR);
-    else update(left, playhead);
+    if (inside(left, playhead)) { update(left, playhead); return; }
+    if (!room(left, playhead)) { showRangeNotice(ORDER_ERROR); return; }
+    moveClip(left, playhead);
   };
 }
 
 /* ---------- Open ---------- */
 function openSource(next, range, smaller = false) {
+  dropGif();
   source = next;
+  placed = '';
   token++;
   resetFilm();
   start = range ? range.start : 0;
   const long = source.duration >= LONG;
   end = range ? range.end : long ? MOMENT : source.duration;
+  forgetCuts();
   $('findMoment').hidden = !long;
   $('reset').textContent = long ? 'Select all' : 'Reset range';
   setView(long);
   $('file').textContent = source.name;
   $('file').title = source.name;
   $('meta').textContent = [`${source.width} × ${source.height}`, stamp(source.duration), source.format, source.hdr && 'HDR',
-    source.mp3_audio ? 'MP3 sound' : !source.audio ? 'No sound' : source.plays === false && !source.copies ? 'With sound' : 'AAC sound']
+    source.sound ? `${source.sound} sound` : source.mp3_audio ? 'MP3 sound' : !source.audio ? 'No sound' : source.plays === false && !source.copies ? 'With sound' : 'AAC sound']
     .filter(Boolean).join(' · ');
   const copy = document.querySelector('[name=mode][value=copy]');
   copy.disabled = !!source.mp3_audio || source.copies === false;
   $('copyDesc').textContent = source.mp3_audio
     ? 'Not available for MP3 sound. Precise trim converts the sound to AAC.'
     : copy.disabled ? 'Not available for this kind of video. Precise trim makes an MP4 that plays anywhere.'
-    : 'Can include footage outside your selection.';
-  document.querySelector('[name=format][value=sound]').disabled = !source.audio;
+    : 'Almost instant. Can include a few seconds from before your start.';
+  const sound = document.querySelector('[name=format][value=sound]');
+  sound.disabled = !source.audio;
+  sound.parentElement.querySelector('span').textContent = source.audio ? 'Sound' : 'No sound';
   // Converting several videos keeps the format. A clip from a link or the library starts as video.
   if (smaller || range || format() === 'sound' && !source.audio) document.querySelector('[name=format][value=video]').checked = true;
   if (smaller) document.querySelector('[name=mode][value=compact]').checked = true;
@@ -1051,6 +1191,7 @@ function openSource(next, range, smaller = false) {
   for (const screen of ['start', 'editor', 'link']) clearAlert(screen);
   clearRangeError();
   $('result').hidden = true;
+  closeTicket();
   setAgain('editor', false);
   saved = null;
   clearTimeout(lengthTimer);
@@ -1066,7 +1207,7 @@ function openSource(next, range, smaller = false) {
   seek(start);
   drawRuler();
   if (range) {
-    focusEl($('start'));
+    focusEl($('left'));
     say('Times applied to your file. Check the frame and timing before saving.');
   } else {
     focusEl($('left'));
@@ -1104,19 +1245,23 @@ $('openStop').onclick = async () => {
   stop.textContent = 'Cancelling…';
   try { await invoke('cancel'); } catch { /* choose reports its own outcome */ }
 };
-async function choose(range = null, opener = null, libraryId = null, smaller = false, dropped = false) {
+async function choose(range = null, opener = null, libraryId = null, smaller = false, dropped = false, chromeId = null) {
   if (busy) return;
-  if (ffmpegMissing()) { focusEl($('setupTitle')); return; }
+  if (ffmpegMissing()) { say('Set up FFmpeg first. Momentsnip needs it to open a video.'); focusEl($('setupTitle')); return; }
   const active = document.activeElement;
   opener = opener || (active && active !== document.body ? active : defaultOpener());
   const screen = screenNow();
   const recording = opener === $('openRecording') && !$('fromChrome').hidden ? linkRange() : null;
+  // A clip from Chrome already asked.
+  if (chromeId === null && libraryId === null && !(await mayReplace())) { focusEl(opener); return; }
   busy = true;
   clearAlert(screen);
-  say(libraryId ? 'Opening your saved clip…' : dropped ? 'Opening your video. A WebM recording can take up to two minutes.' : 'Choose a video. Preparing a WebM recording can take up to two minutes.');
+  say(libraryId || chromeId !== null ? 'Opening your saved clip…' : dropped ? 'Opening your video. A WebM recording can take up to two minutes.' : 'Choose a video.');
   let next = null, error = null;
+  const chosen = new Channel();
+  chosen.onmessage = () => { if (busy) say('Opening your video. A WebM recording can take up to two minutes.'); };
   opening(true);
-  try { next = await invoke('choose', libraryId ? {libraryId} : dropped ? {dropped} : range ? {selectionEnd: range.end} : {}); }
+  try { next = await invoke('choose', {...(chromeId !== null ? {chromeId} : libraryId ? {libraryId} : dropped ? {dropped} : range ? {selectionEnd: range.end} : {}), chosen}); }
   catch (err) { error = String(err); }
   busy = false;
   opening(false);
@@ -1130,9 +1275,31 @@ async function choose(range = null, opener = null, libraryId = null, smaller = f
   }
   if (!next) { say('No video opened.'); focusEl(opener); return; }
   const trim = recordingRange(next.name, next.duration, recording);
+  if (chromeId !== null) document.querySelector('[name=format][value=video]').checked = true;
   openSource(next, trim || range, smaller);
   if (trim) say('Selected the requested length from the start of the recording. Reset range restores the full file.');
+  return true;
 }
+// One question before a cut that isn’t saved goes. Nothing asks when there is nothing to lose.
+let answerReplace = null;
+function mayReplace() {
+  if (!cutUnsaved()) return true;
+  if ($('replace').open) return false;
+  $('replaceText').textContent = `You set a clip of ${spoken(end - start)} in “${shortName(source.name)}” and haven’t saved it. Opening another video loses those times.`;
+  return new Promise(done => {
+    answerReplace = done;
+    $('replace').showModal();
+    focusEl($('replaceKeep'));
+  });
+}
+$('replaceKeep').onclick = () => $('replace').close();
+$('replaceOpen').onclick = () => $('replace').close('open');
+$('replace').addEventListener('close', () => {
+  const open = $('replace').returnValue === 'open';
+  $('replace').returnValue = '';
+  answerReplace?.(open);
+  answerReplace = null;
+});
 $('browse').onclick = () => choose(null, $('browse'));
 $('home').onclick = () => {
   if (busy) return;
@@ -1150,6 +1317,78 @@ $('resume').onclick = () => {
 $('openRecording').onclick = () => choose(null, $('openRecording'));
 $('open').onclick = () => choose(null, $('open'));
 
+/* ---------- Save as: the ticket that drops from the button beside Save ---------- */
+// What Save will make, in a few words.
+function whatText() {
+  const what = format();
+  if (what === 'gif') return `GIF, ${$('gifSize').value} px`;
+  if (what === 'sound') return `Sound, ${picked('soundKind').toUpperCase()}`;
+  if (what === 'picture') return `Picture, ${picked('pictureKind') === 'webp' ? 'WebP' : picked('pictureKind').toUpperCase()}`;
+  const limit = clipUnder() && `under ${clipUnder()} MB`;
+  return `${clipWebm() ? 'WebM' : 'Video'}, ` + (!precise() ? 'fast copy'
+    : [compact() && (limit ? '720p' : 'up to 720p'), limit].filter(Boolean).join(', ') || 'full size');
+}
+const ticketOpen = () => !$('drop').hidden;
+// The same ticket shows the choices, and then the saved file.
+function turnTicket(done) {
+  $('drop').classList.toggle('done', done);
+  $('dropTitle').textContent = !done ? 'Save options' : saved?.copied ? 'Saved and copied' : 'Saved';
+  $('drop').scrollTop = 0;
+}
+function openTicket(done) {
+  turnTicket(done);
+  $('drop').hidden = false;
+  $('what').setAttribute('aria-expanded', 'true');
+  fitTicket();
+  paintKinds();
+  showWarn();
+}
+function closeTicket() {
+  if (!ticketOpen()) return;
+  if ($('drop').contains(document.activeElement)) focusEl($('what'));
+  $('drop').hidden = true;
+  $('what').setAttribute('aria-expanded', 'false');
+  showWarn();
+}
+// It never runs past the window. What doesn’t fit scrolls inside it.
+function fitTicket() {
+  if (!ticketOpen() || $('editor').hidden) return;
+  const room = document.querySelector('main').getBoundingClientRect().bottom - document.querySelector('.saveline').getBoundingClientRect().bottom - 20;
+  $('drop').style.maxHeight = Math.max(200, room) + 'px';
+}
+addEventListener('resize', fitTicket);
+new ResizeObserver(fitTicket).observe(document.querySelector('.saveline'));
+// The small pictures are the frame on screen.
+function paintKinds() {
+  const [x, y, w, h] = inBox();
+  for (const canvas of document.querySelectorAll('.pic canvas')) {
+    const by = Math.min(w / canvas.width, h / canvas.height), cw = canvas.width * by, ch = canvas.height * by;
+    canvas.getContext('2d').drawImage(scratch, x + (w - cw) / 2, y + (h - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+  }
+}
+// A warning about the choices stays in view while the ticket is closed.
+function showWarn() {
+  const on = !ticketOpen() && $('hint').classList.contains('warn');
+  $('warnLine').hidden = !on;
+  if (on) fill($('warnLine'), 'warn', $('hint').textContent);
+}
+new MutationObserver(showWarn).observe($('hint'), {attributes:true, attributeFilter:['class'], childList:true});
+$('what').onclick = () => ticketOpen() ? closeTicket() : openTicket(!$('result').hidden);
+$('another').onclick = () => {
+  turnTicket(false);
+  focusEl(document.querySelector('[name=format]:checked'));
+};
+$('editor').addEventListener('pointerdown', e => { if (!e.target.closest('.saver')) closeTicket(); });
+document.querySelector('.saver').addEventListener('focusout', e => {
+  if (e.relatedTarget && $('editor').contains(e.relatedTarget) && !e.relatedTarget.closest('.saver')) closeTicket();
+});
+document.querySelector('.saver').addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !ticketOpen()) return;
+  e.preventDefault();
+  closeTicket();
+  focusEl($('what'));
+});
+
 /* ---------- Save panel ---------- */
 let leadTimer, leadRequest = 0;
 // Match engine::compact_budget. The real file size depends on motion, sound and duration.
@@ -1162,6 +1401,7 @@ function updateHint() {
   clearTimeout(leadTimer);
   const id = ++leadRequest;
   hint.tabIndex = format() !== 'video' || precise() ? -1 : 0;
+  $('whatText').textContent = whatText();
   if (isGif()) {
     const problem = gifProblem();
     hint.className = problem ? 'hint warn' : 'hint';
@@ -1182,7 +1422,7 @@ function updateHint() {
     hint.textContent = fitProblem();
   } else if (clipUnder() || clipWebm()) {
     hint.className = 'hint';
-    hint.textContent = [fitHint() || (compact() ? 'Up to 720p with less detail.' : 'Keeps the original dimensions.'),
+    hint.textContent = [fitHint() || (compact() ? 'Up to 720p with less detail.' : 'Full size.'),
       clipWebm() ? 'WebM takes longer to save, and doesn’t join the library or open in Tiltup.' : ''].filter(Boolean).join(' ');
   } else if (compact()) {
     hint.className = 'hint';
@@ -1191,19 +1431,19 @@ function updateHint() {
     hint.className = 'hint';
     const estimate = source?.bytes && source.bytes * ((end-start) / source.duration);
     hint.textContent = end-start >= LONG
-      ? 'Long selection. ' + (estimate ? 'About ' + sizeText(estimate) + ' at the source bitrate. ' : '') +
-        'Precise trim can be larger. Use Compact MP4 to limit the bitrate.'
-      : 'Full size. Your source file stays untouched.';
+      ? 'Long selection. ' + (estimate ? 'About ' + sizeText(estimate) + ' at the original quality. ' : '') +
+        'Precise trim can be larger. Choose Compact MP4 for a smaller file.'
+      : 'Full size. Your original file isn’t changed.';
   } else {
     hint.className = 'hint warn';
     const at = start;
     const warning = 'Some apps show earlier footage. Use Precise trim if it’s private.';
-    fill(hint, 'warn', 'Checking the previous keyframe. ' + warning);
+    fill(hint, 'warn', 'Checking how much earlier it starts. ' + warning);
     leadTimer = setTimeout(async () => {
       const lead = await invoke('copy_lead', {at}).catch(() => null);
       if (id !== leadRequest || start !== at || precise()) return;
       const text = !Number.isSafeInteger(lead) || lead < 0 ? 'The earlier footage could not be measured.'
-        : lead === 0 ? 'The selected start is a keyframe. Fast copy can still keep extra footage.'
+        : lead === 0 ? 'This clip can start right where you chose. Fast copy can still keep extra footage.'
         : 'Fast copy may keep ' + (lead / 1000) + ' s before your start hidden in the file.';
       fill(hint, 'warn', text + ' ' + warning);
     }, 180);
@@ -1213,20 +1453,21 @@ function renderFormat() {
   const what = format();
   $('mode').hidden = what !== 'video';
   $('clipMore').hidden = !precise();
-  $('silentBox').hidden = what !== 'video' || !source?.audio;
+  $('soundBox').hidden = what !== 'video' || !source?.audio;
   $('autoBox').hidden = what !== 'video' || clipWebm();
   $('gifMore').hidden = what !== 'gif';
   $('soundKind').hidden = what !== 'sound';
   $('pictureKind').hidden = what !== 'picture';
   $('lengthLabel').textContent = what === 'picture' ? 'Moment' : 'Length';
+  $('editor').dataset.kind = what;
   if (source) render();
 }
-for (const id of ['format', 'mode', 'clipMore', 'silentBox', 'gifMore', 'soundKind', 'pictureKind']) {
+for (const id of ['format', 'mode', 'clipMore', 'soundBox', 'gifMore', 'soundKind', 'pictureKind']) {
   $(id).addEventListener('change', () => { if (['format', 'mode', 'clipMore'].includes(id)) renderFormat(); updateHint(); invalidate(); });
 }
-const editorLocks = () => [$('hactions'), document.querySelector('.deck'), ...document.querySelectorAll('.choices > :is(fieldset,.knobs,.check)')];
+const editorLocks = () => [$('hactions'), $('what'), $('drop'), document.querySelector('.timeline')];
 function editorBusy(on, label = 'Saving 0%') {
-  if (on) endPlay();
+  if (on) restPlay();
   const save = $('save'), stop = $('stop');
   if (on) {
     stop.hidden = false;
@@ -1284,25 +1525,46 @@ autoIndex.onchange = () => {
 async function indexSavedClip(result) {
   if (!result || !autoIndex.checked) return '';
   try { await invoke('remember_export'); return 'added'; }
-  catch { return 'failed'; }
+  catch (err) { indexError = String(err); return 'failed'; }
+}
+let indexError = '';   // why the last save isn’t in the library
+// Off until the person turns it on: it replaces whatever they had copied. Both screens show the same choice.
+const copyKey = 'momentsnip.copyAfterSave', copyTicks = [$('autoCopy'), $('linkCopy')];
+const tickCopy = on => { for (const tick of copyTicks) tick.checked = on; };
+try { tickCopy(localStorage.getItem(copyKey) === 'yes'); } catch { tickCopy(false); }
+for (const tick of copyTicks) tick.onchange = () => {
+  tickCopy(tick.checked);
+  try { localStorage.setItem(copyKey, tick.checked ? 'yes' : 'no'); } catch { /* it applies until closing */ }
+};
+async function copySavedClip(result) {
+  if (!result || !$('autoCopy').checked) return {};
+  try { await invoke('copy_export'); return {done:true}; }
+  catch (err) { return {error:String(err)}; }
 }
 function markIndexed(remember) {
-  remember.textContent = 'In library';
-  remember.setAttribute('aria-disabled', 'true');
+  if (document.activeElement === remember) focusEl(remember.closest('.row').querySelector('.primary'));
+  remember.hidden = true;
 }
-function showSaved(screen, result, mode, indexed) {
+function showSaved(screen, result, mode, indexed, copied = {}) {
   const parts = savedCard(screen);
-  // Tiltup opens the MP4s made here. The library keeps those, sounds and GIFs.
+  // Tiltup opens the MP4s made here. The library keeps those, sounds, GIFs and pictures.
   const picture = /picture$/.test(mode), webm = /WebM$/.test(mode), silentKind = picture || mode === 'Looping GIF' || /sound$/.test(mode);
   const plain = silentKind || webm;
   parts.edit.hidden = plain;
   $(parts.line).hidden = plain;
   const remember = $(screen === 'editor' ? 'remember' : 'linkRemember');
-  remember.hidden = picture || webm;
+  remember.hidden = webm;
   remember.textContent = 'Add to library';
-  remember.removeAttribute('aria-disabled');
   if (indexed === 'added') markIndexed(remember);
-  saved = {name: result.name, silent: result.audio === false,
+  // Copying is the main button until the file is already copied. After that nothing here is: the next step is a paste or another part.
+  const copy = $(screen === 'editor' ? 'copyFile' : 'linkCopyFile'), main = copied.done ? null : copy;
+  copy.textContent = copied.done ? 'Copy again' : 'Copy file';
+  for (const button of [copy, parts.show, remember, parts.edit]) {
+    button.className = button === main ? 'paper primary' : 'outline';
+    copy.parentElement.append(button);
+  }
+  if (screen === 'link') $('linkSavedHead').textContent = copied.done ? 'Saved and copied' : 'Saved';
+  saved = {name: result.name, silent: result.audio === false, copied: !!copied.done,
     bytes: Number.isFinite(result.bytes) ? result.bytes : null};
   parts.name.textContent = result.name;
   parts.name.title = result.name;
@@ -1311,7 +1573,7 @@ function showSaved(screen, result, mode, indexed) {
   if (indexed === 'failed') {
     const warning = document.createElement('span');
     warning.className = 'indexWarning';
-    warning.textContent = 'Saved outside the library. Try Add to library again.';
+    warning.textContent = 'Saved outside the library. ' + (/^Library full/.test(indexError) ? indexError : 'Try Add to library again.');
     parts.detail.append(warning);
   }
   if (screen === 'editor') $('savedWarn').hidden = mode !== 'Fast copy';
@@ -1320,9 +1582,12 @@ function showSaved(screen, result, mode, indexed) {
   parts.edit.removeAttribute('aria-disabled');
   parts.edit.setAttribute('aria-describedby', parts.line);
   parts.card.hidden = false;
+  if (screen === 'editor') openTicket(true);
   setAgain(screen, true);
-  say(`Saved ${result.name}.${saved.silent && !silentKind ? " No sound." : ""}`, 'ok');
+  if (copied.error) handoffNote(screen, 'warn', `Saved, but not copied. ${copied.error}`);
+  say(`Saved ${copied.done ? 'and copied ' : ''}${result.name}.${saved.silent && !silentKind ? " No sound." : ""}`, 'ok');
   parts.card.scrollIntoView({block:'nearest'});
+  return copy;
 }
 function cancelRetry() {
   if (!waitingForEditor) return;
@@ -1398,8 +1663,10 @@ async function handoff(screen, automatic = false) {
   }
   if (retry) await waitForEditor(screen, saved);
 }
-async function trySave() {
+async function trySave(ask = false) {
   if (busy || !source) return;
+  // A changed cut goes beside the last part. The same cut again, or Save as…, opens the Windows box.
+  const again = $('save').classList.contains('again'), beside = !!placed && ask !== true && !again;
   if (badField) {
     focusEl(badField);
     showAlert('editor', TIME_ERROR, {quiet:true});
@@ -1409,6 +1676,7 @@ async function trySave() {
   if (active === $('start') || active === $('end')) commit(active === $('start'), active);
   if (badField) return;
   clearRangeError();
+  closeTicket();
   busy = true;
   cancelling = false;
   clearTimeout(lengthTimer);
@@ -1426,8 +1694,8 @@ async function trySave() {
   }
   const updates = new Channel();
   let started = false, quarter = 0, checked = false;
-  endPlay();
-  say('Choose a name and folder for the new file. Existing files are never replaced.');
+  restPlay();
+  say(beside ? 'Saving beside the last part…' : 'Choose a name and folder for the new file. Existing files are never replaced.');
   updates.onmessage = value => {
     if (!busy || cancelling) return;
     const fraction = clamp(Number(value) || 0, 0, 1);
@@ -1439,26 +1707,33 @@ async function trySave() {
     }
     $('save').textContent = 'Saving ' + Math.floor(100 * fraction) + '%';
     const q = Math.floor(fraction * 4);
-    if (q > quarter && q < 4) { quarter = q; say(`Saving clip, ${q * 25}%.`); }
+    if (q > quarter && q < 4) { quarter = q; $('heard').textContent = `${q * 25}% saved.`; }
   };
   let result = null, error = null;
   try {
-    result = gif ? await invoke('save_gif', {start, end, look: gifLook(), updates})
-      : what === 'sound' ? await invoke('save_sound', {start, end, kind: picked('soundKind'), updates})
-      : what === 'picture' ? await invoke('save_picture', {at, kind: picked('pictureKind')})
-      : await invoke('save_clip', {start, end, precise: precise(), compact: compact(), finish, updates});
+    result = gif ? await invoke('save_gif', {start, end, look: gifLook(), beside, updates})
+      : what === 'sound' ? await invoke('save_sound', {start, end, kind: picked('soundKind'), beside, updates})
+      : what === 'picture' ? await invoke('save_picture', {at, kind: picked('pictureKind'), beside})
+      : await invoke('save_clip', {start, end, precise: precise(), compact: compact(), finish, beside, updates});
   }
   catch (err) { error = String(err); }
   finally { updates.onmessage = () => {}; }
-  const indexed = what === 'picture' || finish.webm ? '' : await indexSavedClip(result);
+  const indexed = finish.webm ? '' : await indexSavedClip(result), copied = await copySavedClip(result);
   busy = false;
+  $('heard').textContent = '';
+  if (result) { placed = result.name; placedKind = what; pictureAt = playhead; }
   editorBusy(false);
   blockSave(false);
   let target = $('save');
   if (error === null && result) {
-    showSaved('editor', result, mode, indexed);
-    target = $('show');
-  } else if (error === null || error === 'Cancelled') say('Save cancelled.');
+    // A picture is one frame. The cut it came from is still only here.
+    if (what !== 'picture') { kept = {start, end}; tellCut(); }
+    target = showSaved('editor', result, mode, indexed, copied);
+  } else if (error === null || error === 'Cancelled') {
+    say('Save cancelled.');
+    setAgain('editor', again);  // nothing was saved, so the button asks what it asked before
+    if (!$('result').hidden) openTicket(true);  // the file saved before is still there
+  }
   focusEl(target);
   $('stop').hidden = true;
   if (error !== null && error !== 'Cancelled') {
@@ -1469,7 +1744,8 @@ async function trySave() {
   } else if (result && what === 'video' && !finish.webm && $('autoTiltup').checked) await handoff('editor', true);
 }
 $('save').addEventListener('mousedown', e => { if ($('save').getAttribute('aria-disabled') === 'true') e.preventDefault(); });
-$('save').onclick = trySave;
+$('save').onclick = () => trySave();
+$('saveAs').onclick = () => trySave(true);
 $('stop').onclick = async () => {
   const stop = $('stop');
   if (!busy || stop.getAttribute('aria-disabled') === 'true') return;
@@ -1583,6 +1859,8 @@ function refuse(on) {
   if (!on && !save.dataset.refused) return;
   if (on) save.dataset.refused = 'yes'; else delete save.dataset.refused;
   save.classList.toggle('again', on);
+  // Nothing here can be saved, so there is nothing to choose, except times for a saved copy.
+  $('linkForm').classList.toggle('refused', on);
   save.textContent = on ? 'Try again' : linkLabel();
   $('nextFile').className = $('linkFile').className = on ? 'paper' : 'outline';
 }
@@ -1720,8 +1998,10 @@ function back() {
 $('linkMode').onclick = () => { openLink($('linkMode')); rereadLink(); };
 $('startForm').onsubmit = e => {
   e.preventDefault();
-  const text = $('startUrl').value.trim();
-  if (text) takeLink(pickLink(text) || text);
+  const text = $('startUrl').value.trim(), link = pickLink(text);
+  // Words aren’t a link. An address without https:// still gets its own answer on the next screen.
+  if (text && !link && !/^\S+\.\S+$/.test(text)) { showAlert('start', 'That isn’t a link. Paste the web address of the video.', {tone:'warn'}); focusEl($('startUrl')); return; }
+  if (text) takeLink(link || text);
   else { openLink($('linkStart')); rereadLink(); }
 };
 $('linkBack').onclick = back;
@@ -1783,6 +2063,8 @@ function pickLink(text) {
   const link = (full?.replace(/^https?/i, 'https') || (bare ? 'https://' + bare : '')).replace(/[.,;:!?)\]]+$/, '');
   return link.length <= 2048 && URL.canParse(link) ? link : '';
 }
+// A file can also land on a trim. Opening it asks first when the clip there isn’t saved.
+const takesFiles = () => takesLinks() || screenNow() === 'editor' && !!source && !busy && !document.querySelector('dialog[open]');
 const takesLinks = () => ['start', 'link'].includes(screenNow()) && !busy && !ffmpegMissing() && !document.querySelector('dialog[open]');
 function takeLink(link) {
   clearAlert('start');
@@ -1843,7 +2125,9 @@ function dropHint(on) {
   if (!on) dropTarget(false);
 }
 // The page never learns where a dropped file is. It hands the file itself to Momentsnip,
-// which asks Windows, and answers with how many arrived.
+// which asks Windows. The answer is how many of them didn’t arrive.
+// A picture, a GIF or a sound has nothing to trim here, so it goes to the library.
+const still = file => /^(image\/(png|jpeg|webp|gif)|audio\/.+)$/.test(file?.type);
 const canHand = () => typeof window.chrome?.webview?.postMessageWithAdditionalObjects === 'function';
 let landed = null;
 if (Channel) {
@@ -1854,7 +2138,7 @@ if (Channel) {
 function handOver(files) {
   return new Promise((done, fail) => {
     const why = 'Windows didn’t hand over that file. Choose it with ' + ($('shelf').open ? 'Add files…' : 'Open a video…') + ' instead.';
-    const finish = count => { clearTimeout(wait); landed = null; if (count) done(count); else fail(why); };
+    const finish = count => { clearTimeout(wait); landed = null; if (count) done(files.length - count); else fail(why); };
     const wait = setTimeout(finish, 4000, 0);
     landed = finish;
     // The message has to be text. Tauri's own listener comes first and fails on anything else, and then ours never hears it.
@@ -1866,15 +2150,15 @@ async function openDropped(files) {
   clearAlert(screenNow());
   try { await handOver(files); }
   catch (err) { showAlert(screenNow(), String(err), {tone:'warn'}); return; }
-  if (takesLinks()) await choose(null, null, null, false, true);
+  if (takesFiles()) await choose(null, null, null, false, true);
 }
 for (const kind of ['dragenter', 'dragover']) document.addEventListener(kind, e => {
   if (carries(e, 'Files')) {
-    const shelf = canHand() && shelfFiles.ready(), here = canHand() && !shelf && takesLinks();
+    const shelf = canHand() && shelfFiles.ready(), here = canHand() && !shelf && takesFiles();
     e.preventDefault();
     e.dataTransfer.dropEffect = shelf || here ? 'copy' : 'none';
     if (shelf) dropHint(true);
-    else if (here) dropTarget(true, e.dataTransfer.items.length > 1 ? 'Drop to add to your library' : 'Drop to trim it');
+    else if (here) dropTarget(true, e.dataTransfer.items.length > 1 || still(e.dataTransfer.items[0]) ? 'Drop to add to your library' : source && screenNow() === 'editor' ? 'Drop to open this one instead' : 'Drop to trim it');
     return;
   }
   if (!takesLinks() || !carries(e, 'text/uri-list') && !carries(e, 'text/plain')) return;
@@ -1891,7 +2175,7 @@ document.addEventListener('drop', e => {
     const files = [...e.dataTransfer.files];
     if (!files.length || !canHand()) return;
     if (shelfFiles.ready()) void shelfFiles.take(files);
-    else if (takesLinks()) void (files.length > 1 ? shelfFiles.open(files) : openDropped(files));
+    else if (takesFiles()) void (files.length > 1 || still(files[0]) ? shelfFiles.open(files) : openDropped(files));
     return;
   }
   if (!takesLinks()) return;
@@ -2053,7 +2337,7 @@ async function linkSave() {
     clearInterval(timer);
     updates.onmessage = () => {};
   }
-  const indexed = await indexSavedClip(result);
+  const indexed = await indexSavedClip(result), copied = await copySavedClip(result);
   busy = false;
   linkBusy(false);
   renderLinkSetup();
@@ -2063,8 +2347,7 @@ async function linkSave() {
       : what === 'sound' ? (kind === 'mp3' ? 'MP3 sound' : 'M4A sound')
       : Math.min(result.width, result.height) + 'p';
     $('linkEditLine').textContent = (part ? 'Check the cut in your player. ' : '') + 'Tiltup can reframe it, add captions and export a copy.';
-    showSaved('link', result, mode, indexed);
-    target = $('linkReveal');
+    target = showSaved('link', result, mode, indexed, copied);
   } else if (error === null || error === 'Cancelled') say(part ? 'Save cancelled.' : 'Download cancelled. Nothing was saved.');
   focusEl(target);
   $('linkStop').hidden = true;
@@ -2105,7 +2388,7 @@ $('recheck').onclick = async () => {
   say('Checking…');
   await checkSetup(true);
   if (ffmpegMissing()) { renderStart(); say(badFfmpeg() ? `FFmpeg still needs replacing. ${badFfmpeg()}` : 'FFmpeg still isn’t set up.'); return; }
-  if (screenNow() === 'start') { renderStart(); say('FFmpeg is ready.', 'ok'); focusEl($('startUrl')); return; }
+  if (screenNow() === 'start') { renderStart(); say(linkToolsMissing() ? FFMPEG_READY : 'FFmpeg is ready.', 'ok'); focusEl(linkToolsMissing() ? $('browse') : $('startUrl')); return; }
   renderLinkSetup();
   if (setup && !linkToolsMissing()) { say('Links are set up.', 'ok'); focusEl($('url')); }
   else if (setup) say('Links still aren’t set up.');
@@ -2117,15 +2400,21 @@ if (Channel) {
   let watch;
   asked.onmessage = () => {
     const box = $('closing');
-    // Only a save or a setup is worth a question. Reading a file isn’t.
-    if (!busy) { void invoke('close_now').catch(() => {}); return; }
+    // Only a save, a setup or a cut nobody saved is worth a question. Reading a file isn’t.
+    if (!busy && !cutUnsaved()) { void invoke('close_now').catch(() => {}); return; }
     if (box.open) return;
+    $('closingTitle').textContent = busy ? 'Momentsnip is still working' : 'Close without saving this clip?';
+    $('closingText').textContent = busy ? 'Closing now stops it. Nothing unfinished is kept.' : `You set a clip of ${spoken(end - start)} in “${shortName(source.name)}”. Closing now loses those times.`;
+    $('keepOpen').textContent = busy ? 'Keep working' : 'Keep this clip';
+    $('closeNow').textContent = busy ? 'Stop and close' : 'Close anyway';
     box.showModal();
     focusEl($('keepOpen'));
+    if (!busy) return;
     // The work can finish while this is open. Then there’s nothing left to ask.
     watch = setInterval(() => { if (!busy) box.close(); }, 200);
   };
-  $('closing').onclose = () => clearInterval(watch);
+  // The program asks once for a cut, so tell it again that there is one.
+  $('closing').onclose = () => { clearInterval(watch); toldCut = false; tellCut(); };
   $('keepOpen').onclick = () => $('closing').close();
   $('closeNow').onclick = () => {
     clearInterval(watch);
@@ -2138,10 +2427,24 @@ if (Channel) {
 }
 
 /* ---------- Help sheet ---------- */
+function listHelp() {
+  const list = $('helpList');
+  if (list.firstChild) return;
+  for (const h of $('helpSheet').querySelectorAll('h3')) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'text';
+    b.textContent = h.textContent;
+    h.tabIndex = -1;
+    b.onclick = () => { h.scrollIntoView({block:'start'}); h.focus({preventScroll:true}); };
+    list.append(b);
+  }
+}
 function openHelp() {
   const sheet = $('helpSheet');
   if (sheet.open) return;
   helpOpener = document.activeElement;
+  listHelp();
   sheet.showModal();
   if (busy) return;
   if (!sheet.contains($('downloader'))) {
@@ -2162,12 +2465,12 @@ $('helpSheet').addEventListener('close', () => {
 });
 
 /* ---------- Keyboard ---------- */
-const typing = el => el instanceof HTMLInputElement && ['text', 'url', 'search'].includes(el.type);
+const typing = el => el instanceof HTMLInputElement && ['text', 'url', 'search'].includes(el.type) || el instanceof HTMLSelectElement;
 document.addEventListener('keydown', e => {
   const key = e.key, ctrl = e.ctrlKey || e.metaKey;
   // A reload would lose the trim.
   if ((key === 'F5' || ctrl && key.toLowerCase() === 'r')) { e.preventDefault(); return; }
-  if ($('helpSheet').open || $('shelf').open) {
+  if (document.querySelector('dialog[open]')) {
     if (key === 'F1') { e.preventDefault(); if (!$('viewer').open) openHelp(); }
     return;
   }
@@ -2177,17 +2480,32 @@ document.addEventListener('keydown', e => {
     if (!busy) choose();
     return;
   }
-  if (ctrl && !e.altKey && !e.shiftKey && key.toLowerCase() === 's') {
+  if (ctrl && !e.altKey && key.toLowerCase() === 's') {
     e.preventDefault();
-    if (screenNow() === 'editor') trySave();
-    else if (screenNow() === 'link' && !busy && !e.repeat) $('linkSave').click();
+    if (screenNow() === 'editor') trySave(e.shiftKey);
+    else if (screenNow() === 'link' && !e.shiftKey && !busy && !e.repeat) $('linkSave').click();
+    return;
+  }
+  // After a save, Ctrl+C copies the file, unless words are selected or it is a field that has them.
+  if (ctrl && !e.altKey && !e.shiftKey && key.toLowerCase() === 'c' && !String(getSelection())
+      // A field with nothing selected in it has nothing to copy. The link box has the keyboard when the app opens.
+      && (!typing(e.target) || screenNow() === 'start' && e.target.selectionStart === e.target.selectionEnd)) {
+    if (screenNow() === 'start') { if (window.copyLately?.(e.repeat)) e.preventDefault(); return; }
+    const copy = $(screenNow() === 'link' ? 'linkCopyFile' : 'copyFile');
+    if (['link', 'editor'].includes(screenNow()) && copy.checkVisibility()) { e.preventDefault(); if (!e.repeat) copy.click(); }
     return;
   }
   if (screenNow() === 'link') {
     if (key === 'Escape' && !busy) { e.preventDefault(); back(); }
     return;
   }
-  if (screenNow() !== 'editor' || !source || busy || ctrl || e.altKey || typing(e.target)) return;
+  if (screenNow() !== 'editor' || !source || busy || typing(e.target)) return;
+  if (ctrl && !e.altKey && ['z', 'y'].includes(key.toLowerCase())) {
+    e.preventDefault();
+    undoCut(key.toLowerCase() === 'y' || e.shiftKey);
+    return;
+  }
+  if (ctrl || e.altKey) return;
   if (key === ' ' && !e.repeat && !e.target.closest('button:not(.handle),a,select,input:not(#scrub)')) { e.preventDefault(); void togglePlay(); }
   if (key.toLowerCase() === 'i') { e.preventDefault(); $('markIn').click(); }
   if (key.toLowerCase() === 'o') { e.preventDefault(); $('markOut').click(); }
@@ -2202,14 +2520,74 @@ $('launchEditor').onclick = async () => {
   try { await invoke('launch_editor'); }
   catch { showAlert('start', 'Couldn’t open Tiltup. Try again.', {tone:'warn'}); }
 };
-for (const id of ['msSite', 'tuSite']) {
+for (const id of ['msSite', 'helpSite', 'tuSite']) {
   $(id).onclick = async () => {
     try { await invoke('visit_site', {tiltup:id === 'tuSite'}); }
     catch { showAlert('start', 'Couldn’t open your browser. Type the address on the button.', {tone:'warn'}); }
   };
 }
-function reviewSelection(selection) {
-  if (!selection || busy || checking || $('helpSheet').open || $('shelf').open || ffmpegMissing()) return false;
+// A clip from Chrome never replaces what is open by itself. It waits here while the person chooses.
+let incoming = 0;
+// The whole picture, in the middle of a small dark frame.
+function paintSmall(canvas, from) {
+  const by = Math.min(canvas.width / from.width, canvas.height / from.height), w = from.width * by, h = from.height * by;
+  canvas.getContext('2d').drawImage(from, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+}
+// Two long names often differ only at the end, so the middle is what goes.
+function shortName(name) {
+  const all = [...name];
+  return all.length > 60 ? all.slice(0, 36).join('') + '…' + all.slice(-22).join('') : name;
+}
+function askIncoming(id, name) {
+  // The last question was just closed, and the browser has not said so yet.
+  if (incoming && !$('incoming').open) turnDown(incoming);
+  incoming = id;
+  const before = $('shelf').open ? 'Your clip library' : $('helpSheet').open ? 'Help' : screenNow() === 'link' ? 'The link screen' : 'The first screen';
+  $('openName').textContent = source ? shortName(source.name) : before;
+  // Always text, and only ever a name. Desktop never tells this window where the file is.
+  $('incomingName').textContent = typeof name === 'string' && name ? shortName(name) : 'A clip you saved';
+  $('incomingText').textContent = source && (!saved || $('result').hidden)
+    ? 'Opening the new clip closes the open one without saving its trim. To save it first, keep it, then send the new clip again.'
+    : 'Nothing here changes until you choose. If you don’t open the new clip, it stays in its folder.';
+  $('incomingKeep').textContent = source ? 'Keep the open clip' : 'Don’t open it';
+  $('openPic').hidden = !source;
+  for (const pic of [$('openPic'), $('incomingPic')]) pic.width = pic.width;
+  if (source) paintSmall($('openPic'), $('frame'));
+  if (!$('incoming').open) $('incoming').showModal();
+  focusEl($('incomingKeep'));
+  void incomingPicture(id);
+}
+// The question is already up. A picture that is late, or never comes, leaves the dark frame empty.
+async function incomingPicture(id) {
+  try {
+    const picture = await createImageBitmap(new Blob([await invoke('incoming_picture', {id})], {type:'image/png'}));
+    if (incoming === id) paintSmall($('incomingPic'), picture);
+    picture.close();
+  } catch { /* the name is enough to choose by */ }
+}
+$('incomingKeep').onclick = () => $('incoming').close();
+const turnDown = id => void invoke('selection_result', {id, accepted:false}).catch(() => {});
+$('incoming').addEventListener('close', () => {
+  // It is up again, for another clip.
+  if ($('incoming').open) return;
+  const id = incoming;
+  incoming = 0;
+  if (id) turnDown(id);
+});
+$('incomingOpen').onclick = () => {
+  const id = incoming;
+  // The second press of a double click has nothing left to open.
+  if (!id) return;
+  incoming = 0;
+  for (const box of [...document.querySelectorAll('dialog[open]')].reverse()) box.close();
+  // Chrome may still be asking. Say so if it never got as far as opening.
+  void choose(null, defaultOpener(), null, false, false, id).then(ok => { if (!ok) turnDown(id); });
+};
+// True when it opened, false when it couldn’t, or why it has to wait.
+async function reviewSelection(selection, id = 0) {
+  if (!selection || ffmpegMissing()) return false;
+  if (busy || checking) return 'busy';
+  if (selection.version !== 2 && ($('helpSheet').open || $('shelf').open || $('incoming').open)) return false;
   const reviewing = screenNow() === 'link' && !$('fromChrome').hidden;
   // A retry can acknowledge the visible selection without touching focus or starting a save.
   if (reviewing && want() === 'part' && $('linkDone').hidden && $('url').value === selection.link &&
@@ -2219,9 +2597,28 @@ function reviewSelection(selection) {
   const finishedLink = reviewing && saved && !$('linkDone').hidden;
   // A local save remains available through Back. A time field may have
   // pending input before blur commits the edit and hides the receipt.
-  const finishedLocal = screenNow() === 'editor' && source && saved && !$('result').hidden &&
+  // A saved picture is one frame, so its cut can still be unsaved.
+  const finishedLocal = screenNow() === 'editor' && source && saved && !$('result').hidden && !cutUnsaved() &&
     !badField && $('start').value === stamp(start) && $('end').value === stamp(end) &&
     ($('findMoment').hidden || $('jump').value === stamp(start));
+  if (selection.version === 2) {
+    // Chrome sent the clip that is open already. Show it, with its times as they are.
+    if (selection.same && source) {
+      for (const box of [...document.querySelectorAll('dialog[open]')].reverse()) box.close();
+      if (screenNow() !== 'editor') { leaveLink(); showScreen('editor'); focusEl($('left')); }
+      say(`“${source.name}” is already open.`);
+      return true;
+    }
+    // A retained trim on Home is still an edit. Only an empty Home or a
+    // completed local save can yield its source to an incoming clip.
+    const empty = screenNow() === 'start' && !source && !$('startUrl').value.trim();
+    if ((!empty && !finishedLocal) || document.querySelector('dialog[open]')) {
+      if (!id) return false;
+      askIncoming(id, selection.name);
+      return 'waiting';
+    }
+    return !!(await choose(null, null, null, false, false, id));
+  }
   if (screenNow() !== 'start' && !finishedLink && !finishedLocal) return false;
   if (finishedLink) saved = null;
   // Nothing contacts the site for a section sent from Chrome until Save.
@@ -2246,20 +2643,22 @@ function reviewSelection(selection) {
   let selection;
   try { selection = await invoke('take_selection'); }
   catch { selection = false; }
-  const valid = selection && typeof selection.link === 'string' &&
-    Number.isSafeInteger(selection.start) && Number.isSafeInteger(selection.end);
+  const valid = selection && (selection.version === 2 || (typeof selection.link === 'string' &&
+    Number.isSafeInteger(selection.start) && Number.isSafeInteger(selection.end)));
   if (selection === false || (selection && !valid)) {
     if (busy || source) return;
     showAlert('start', 'Couldn’t read the section sent from Chrome. Paste the link here instead.', {tone:'warn'});
     focusEl($('startUrl'));
     return;
   }
-  if (selection) await invoke('selection_displayed', {accepted: reviewSelection(selection)}).catch(() => {});
+  // Opening a clip needs the window’s other scripts too, and they load after this one.
+  if (selection && document.readyState !== 'complete') await new Promise(done => addEventListener('load', done, {once:true}));
+  if (selection) await invoke('selection_displayed', {accepted: await reviewSelection(selection).catch(() => false) === true}).catch(() => {});
   if (Channel) {
     const receiver = new Channel();
-    receiver.onmessage = ([id, next]) => {
-      const accepted = reviewSelection(next);
-      void invoke('selection_result', {id, accepted}).catch(() => {});
+    receiver.onmessage = async ([id, next]) => {
+      const answer = await reviewSelection(next, id).catch(() => false);
+      void invoke('selection_result', {id, accepted:answer === true, ...(typeof answer === 'string' && {why:answer})}).catch(() => {});
     };
     await invoke('receive_selections', {receiver}).catch(() => {});
   }

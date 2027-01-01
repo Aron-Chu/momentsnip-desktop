@@ -1,9 +1,10 @@
 import { cutQuietGaps, deadAirLeft, moveStickerClear, safeZoneIssue, zapNeedsConfirm } from '../features/quickEditor/deck.js';
 import {
-  addEffectSafe, cutOutputRanges, followFreezes, nextEditorId, segmentOutputSpans, sourceRangeToOutputRanges, sourceTimeToOutputTimes, totalOutputDuration,
+  addEffectSafe, cutOutputRange, cutOutputRanges, followFreezes, nextEditorId, segmentOutputSpans, sourceRangeToOutputRanges, sourceTimeToOutputTimes, totalOutputDuration,
   type EditorEffect, type OutputAspect, type QuickEditorState, type SilenceRegion,
 } from '../features/quickEditor/model.js';
 import { COMBOS, fxSpec, type ComboSpec, type FxSpec } from '../features/quickEditor/fx/catalog.js';
+import type { FixId } from './checks.js';
 import type { SfxKind } from '../features/quickEditor/fx/sounds.js';
 
 const ZOOM_SECONDS = 1.4;
@@ -188,3 +189,20 @@ export function addCombo(state: QuickEditorState, combo: ComboSpec, at: number):
 }
 
 export const comboSpec = (id: string): ComboSpec | undefined => COMBOS.find((c) => c.id === id);
+
+/** What a check can put right by itself, and what to call it. Null for one that needs the person. */
+export function quickFix(id: FixId, state: QuickEditorState, silences: readonly SilenceRegion[]): { text: string; state: QuickEditorState } | null {
+  if (id === 'clear') return { text: 'Moved clear of the apps’ buttons', state: clearOfButtons(state) };
+  if (id === 'quiet') return { text: 'Cut the quiet', state: cutQuietGaps(state, [...silences]) };
+  if (id === 'loudness') return { text: 'Loudness evened out', state: { ...state, audio: { ...state.audio, normalize: true } } };
+  if (id === 'captions') return { text: 'Captions on', state: { ...state, captions: { ...state.captions, enabled: true } } };
+  if (id === 'rate') return { text: 'Plays at 60 frames a second', state: { ...state, fps: 60 } };
+  if (id === 'size') return { text: 'Captions made bigger', state: { ...state, captions: { ...state.captions, fontSize: 56 } } };
+  if (id === 'opening') {
+    const first = state.segments[0];
+    const quiet = silences.find((s) => s.start <= first.sourceStart + 0.05 && s.end > first.sourceStart);
+    // A little air before the first sound, so a word doesn't start clipped.
+    if (quiet) return { text: 'Starts on the sound', state: cutOutputRange(state, 0, Math.max(0, (quiet.end - 0.08 - first.sourceStart) / first.speed)) };
+  }
+  return null;
+}

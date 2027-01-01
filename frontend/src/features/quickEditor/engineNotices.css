@@ -37,7 +37,10 @@
   justify-content: flex-end;
 }
 
-.qe-notice-font {
+.qe-notice-font,
+.qe-notice-slow,
+.qe-notice-sticker,
+.qe-notice-storage {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -45,7 +48,8 @@
 }
 
 /* Nothing went wrong here, so it isn't in the colour of a fault. */
-.qe-error.qe-notice-newer {
+.qe-error.qe-notice-newer,
+.qe-error.qe-notice-slow {
   border-color: var(--qe-hair-strong, #3a3a41);
   background: var(--qe-panel, #151517);
   color: var(--qe-ink-soft, #d6d6dc);

@@ -2,8 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ExportMp4Result, ExportProgress } from '../features/quickEditor/exporter';
 import type { ExportJob } from '../features/quickEditor/exportQueue';
 import { inDesktop, TAB, WHO } from '../features/quickEditor/here';
+import { keepsLoading, wakes } from '../features/quickEditor/SourceVideo';
 import { landedWords, LandedActions, useLanded } from '../beta/Landed';
 import { SuIcon } from './icons';
+import { secondsText } from './post';
 
 const DOING: Record<ExportProgress['phase'], string> = {
   preparing: 'Getting ready', rendering_audio: 'Mixing the sound', encoding_video: 'Drawing the picture', muxing: 'Putting the file together', done: 'Done',
@@ -18,11 +20,15 @@ function Plays({ blob, label }: { blob: Blob; label: string }) {
     if (!video) return;
     const url = URL.createObjectURL(blob);
     setFailed(false);
-    video.src = url;
-    return () => { video.pause(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); };
+    // An iPhone would show a black box until it's played.
+    const rest = wakes(video);
+    const stop = keepsLoading(video, url, setFailed);
+    return () => { stop(); rest(); video.pause(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); };
   }, [blob]);
-  return failed ? <p className="fin-none" role="status">{WHO} can’t play the file here. {inDesktop ? 'Open it from the folder to check it.' : 'It is saved, so open it from your downloads.'}</p>
-    : <video ref={ref} aria-label={label} controls playsInline preload="auto" onError={() => setFailed(true)} />;
+  return <>
+    {failed ? <p className="fin-none" role="status">{WHO} can’t play the file here. {inDesktop ? 'Open it from the folder to check it.' : 'Open it from your downloads to check it.'}</p> : null}
+    <video ref={ref} aria-label={label} controls playsInline preload="auto" style={failed ? { display: 'none' } : undefined} />
+  </>;
 }
 
 /** The end of a video: how far along it is, then the finished file playing, where it went, and the one next step. */
@@ -52,7 +58,7 @@ export default function Finish({ open, job, fps, picture, thumb, progress, resul
   const percent = Math.round(Math.max(0, Math.min(100, progress?.percent ?? 0)));
   const [title, line] = running ? ['Making your video', `Keep this ${TAB} open. It is made on this device, and nothing is uploaded.`]
     : result && landed ? landedWords(landed)
-    : result ? ['Your video is saved', 'It is with your downloads. Play it here to be sure.']
+    : result ? ['Your video is ready', 'It goes to your downloads. If your browser asks first, choose Download.']
       : cancelled ? ['You stopped it', 'Nothing was saved. Your edit is just as you left it.']
         : ['The video wasn’t made', error ?? job?.error ?? 'Something stopped it before the end. Your edit is just as you left it.'];
   return (
@@ -71,12 +77,12 @@ export default function Finish({ open, job, fps, picture, thumb, progress, resul
           </>
         ) : result ? (
           <>
-            <p className="fin-file"><b>{landed?.name || job?.fileName}</b><span>{`${(result.frameCount / fps).toFixed(1)} s long`}, {picture.width} × {picture.height}, {fps} frames a second, {megabytes(result.blob.size)}{result.hasAudio ? '' : ', no sound'}</span></p>
+            <p className="fin-file"><b>{landed?.name || job?.fileName}</b><span>{secondsText(result.durationUs / 1_000_000)} s long, {picture.width} × {picture.height}, {fps} frames a second, {megabytes(result.blob.size)}{result.hasAudio ? '' : ', no sound'}</span></p>
             <div className="fin-do">
               {lost ? <button ref={next} type="button" className="pri" onClick={onDownload}><SuIcon name="down" size={18} />Save it again</button> : null}
               <button ref={lost ? undefined : next} type="button" className={lost ? 'sec' : 'pri'} onClick={onPost}><SuIcon name="send" size={18} />Write the post</button>
               {landed?.id != null ? <LandedActions id={landed.id} />
-                : landed ? null : <button type="button" className="sec" onClick={onDownload}><SuIcon name="down" size={18} />Download it again</button>}
+                : landed ? null : <button type="button" className="sec" onClick={onDownload}><SuIcon name="down" size={18} />Save it again</button>}
             </div>
             <details className="more">
               <summary>What else you can do<SuIcon name="chev" size={16} /></summary>

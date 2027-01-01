@@ -5,6 +5,7 @@ pub mod fetch;
 
 const INVALID: &str =
     "That link can’t be used. Paste the full link to one video, starting with https://.";
+const PAGE: &str = "That page isn’t one video. Open the video itself on YouTube, Twitch, TikTok, Instagram, X or Reddit, then copy its link.";
 const SHORT: &str =
     "That’s a short link. Open it in your browser, then copy the address from there.";
 const FAILED: &str = "Couldn’t save this section. Check the link, your connection and the times. Videos that need a sign-in, live streams and protected videos can’t be saved.";
@@ -141,12 +142,12 @@ pub fn parse(link: &str) -> Result<Video> {
         Some("youtu.be") => path.trim_matches('/').to_owned(),
         Some("www.youtube.com" | "youtube.com" | "m.youtube.com" | "music.youtube.com") => {
             match parts.as_slice() {
-                ["watch"] => ids.next().ok_or(INVALID)?.1.into_owned(),
+                ["watch"] => ids.next().ok_or(PAGE)?.1.into_owned(),
                 ["shorts" | "live" | "embed", id] => (*id).to_owned(),
-                _ => return Err(INVALID.into()),
+                _ => return Err(PAGE.into()),
             }
         }
-        _ => return Err(INVALID.into()),
+        _ => return Err(PAGE.into()),
     };
     if ids.next().is_some()
         || value.len() != 11
@@ -878,7 +879,8 @@ mod tests {
         let bytes = data.clone();
         let responder = thread::spawn(move || {
             server.set_nonblocking(true).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(9);
+            // FFmpeg can be slow to start on a busy computer. Only the resume is timed.
+            let mut deadline = Instant::now() + Duration::from_secs(60);
             let mut stalled = None;
             for offset in [0, 4096] {
                 let mut stream = loop {
@@ -888,6 +890,7 @@ mod tests {
                     assert!(Instant::now() < deadline, "missing range {offset}");
                     thread::sleep(Duration::from_millis(10));
                 };
+                deadline = Instant::now() + Duration::from_secs(9);
                 stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
@@ -991,6 +994,21 @@ mod tests {
             "https://www.tiktok.com/@me/video/123/extra",
         ] {
             assert!(parse(link).is_err());
+        }
+        // A page that works in a browser is told apart from text that is no link at all.
+        for link in [
+            "https://www.twitch.tv/demo",
+            "https://example.com/reel/abc",
+            "https://www.youtube.com/feed/subscriptions",
+        ] {
+            assert_eq!(parse(link).unwrap_err(), PAGE, "{link}");
+        }
+        for link in [
+            "not a link",
+            "http://youtu.be/aqz-KE-bpKQ",
+            "https://youtu.be/a b",
+        ] {
+            assert_eq!(parse(link).unwrap_err(), INVALID, "{link}");
         }
     }
 

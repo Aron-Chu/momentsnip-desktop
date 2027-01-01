@@ -28,6 +28,16 @@ export const SITES: readonly Site[] = [
 
 export const site = (id: SiteId): Site => SITES.find((s) => s.id === id)!;
 
+/** One decimal, or as many as it takes to stay on the right side of every site's limits: 90.005 never reads as 90.0. */
+export function secondsText(seconds: number): string {
+  const limits = SITES.flatMap((s) => [s.minSeconds, s.maxSeconds]);
+  for (let places = 1; places < 6; places++) {
+    const text = seconds.toFixed(places);
+    if (limits.every((limit) => Math.sign(Number(text) - limit) === Math.sign(seconds - limit))) return text;
+  }
+  return seconds.toFixed(6);
+}
+
 export type PostText = { title: string; caption: string; tags: string[] };
 
 const STOP = new Set((
@@ -121,7 +131,7 @@ export function postProblems(id: SiteId, post: PostText, seconds: number): Probl
   if (id === 'youtube' && /[<>]/.test(t.title + t.caption)) say('YouTube doesn’t accept < or > in the text.');
   if (post.tags.filter((x) => cleanTag(x)).length > s.tagsMax) say(`Only the first ${s.tagsMax} hashtags are used here.`);
   if (seconds < s.minSeconds) say(`${s.name} needs at least ${s.minSeconds} seconds.`);
-  if (seconds > s.maxSeconds) say(s.lengthNote);
+  if (seconds > s.maxSeconds) say(`${secondsText(seconds)} seconds is over the ${s.maxSeconds}-second limit for ${s.name}. ${s.lengthNote}`);
   return out;
 }
 

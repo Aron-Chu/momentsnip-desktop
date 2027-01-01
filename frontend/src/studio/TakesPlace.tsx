@@ -11,7 +11,7 @@ import { Mirror } from './media';
 import { Answer, CaptionNews, LEFT, MovePicture, Peek, SourceView, Switch, answered, answers, canCaption, example, follow, question, useHandOver, type Next, type Question, type Ways } from './parts';
 import { captioning } from '../features/quickEditor/captionNews';
 import type { Landing, Moment } from './Compare';
-import { ask, cook, flip, ideas, long, type Recipe } from './takes';
+import { ask, cook, flip, ideas, long, untouchedOff, type Recipe } from './takes';
 
 /** A new screen starts at its heading, unless something is open over it. */
 export function useHeading() {
@@ -121,13 +121,13 @@ function useLanding(ed: Editor, landing: MutableRefObject<Landing | null>) {
   return cover;
 }
 
-export function TakesResult({ ed, recipe, moment, landing, onRecipe, smaller, exported, saved, onDownload, onPost, onEditor, onAgain, onCaptions }: {
+export function TakesResult({ ed, recipe, moment, landing, onRecipe, exported, saved, onDownload, onMake, onPost, onEditor, onAgain, onCaptions }: {
   ed: Editor; recipe: Recipe;
   /** Where the person is in the clip, kept for the versions to open at. */
   moment: MutableRefObject<Moment>; landing: MutableRefObject<Landing | null>;
   /** `live` is one move of a drag, which is all one undo step. */ onRecipe: (recipe: Recipe, text: string, live?: boolean) => void;
-  smaller: boolean; exported: boolean; saved: boolean;
-  onDownload: () => void; onPost: () => void; onEditor: (tool?: 'captions' | 'layout' | 'sound') => void; onAgain: () => void;
+  exported: boolean; saved: boolean;
+  onDownload: () => void; /** Makes the video, or shows what could spoil it first. */ onMake: () => void; onPost: () => void; onEditor: (tool?: 'captions' | 'layout' | 'sound') => void; onAgain: () => void;
   /** Starts making captions, or stops. */
   onCaptions: () => void;
 }) {
@@ -156,7 +156,7 @@ export function TakesResult({ ed, recipe, moment, landing, onRecipe, smaller, ex
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => { if (said) reply.current?.closest('form')?.scrollIntoView({ block: 'nearest' }); }, [said]);
   const chips = useMemo(() => ideas(recipe, 0), [recipe]);
-  const save = () => { if (exported) onDownload(); else ed.makeFromReview(isCaptioned(state), smaller); };
+  const save = () => { if (exported) onDownload(); else onMake(); };
   const undo = () => { setSaid(null); ed.undo(); };
   // Where the picture sits belongs to the clip, so every switch and version keeps it.
   const latest = useRef(ed);
@@ -189,7 +189,12 @@ export function TakesResult({ ed, recipe, moment, landing, onRecipe, smaller, ex
     }
     const ways: Ways = {
       ed, captions: onCaptions, tool: onEditor, post: onPost, save,
-      reset: () => { if (!recipe.off.length && !recipe.asked.length) return null; onRecipe({ ...recipe, off: [], asked: [] }, 'Back to how it started'); return state; },
+      reset: () => {
+        const off = untouchedOff(recipe);
+        if (!recipe.asked.length && recipe.off.length === off.length && off.every((id) => recipe.off.includes(id))) return null;
+        onRecipe({ ...recipe, off, asked: [] }, 'Back to how it started');
+        return state;
+      },
     };
     const { line, next } = follow(answer.act, did, ways);
     const q = question(answer, at);
@@ -217,9 +222,10 @@ export function TakesResult({ ed, recipe, moment, landing, onRecipe, smaller, ex
           <Tool icon="copy" name="See the versions" short="Versions" onClick={onAgain} />
           <span className="grow" />
           <span className="tk-bar-r">
+          <Peek on={orig} setOn={setOrig} />
           {ed.history.past.length ? <button type="button" className="sec sm" onClick={undo}><SuIcon name="undo" size={17} />Undo</button> : null}
           {ed.history.future.length ? <button type="button" className="su-ib" aria-label="Redo" title="Redo" onClick={() => { setSaid(null); ed.redo(); }}><SuIcon name="redo" size={17} /></button> : null}
-          <Tool icon="cut" name="Open in the editor" short="Editor" onClick={() => onEditor()} />
+          <Tool icon="cut" name="Edit it myself" short="Edit" onClick={() => onEditor()} />
           </span>
         </div>
         <div className="tk-screen">
@@ -229,7 +235,6 @@ export function TakesResult({ ed, recipe, moment, landing, onRecipe, smaller, ex
             <canvas ref={cover} className="tk-cover" aria-hidden="true" hidden />
           </div>
           {orig ? <div className="tk-orig"><SourceView ed={ed} label="The original, at the same moment" /></div> : null}
-          <Peek on={orig} setOn={setOrig} />
         </div>
         <Seek state={state} playhead={ed.playhead} isPlaying={ed.isPlaying} togglePlay={ed.togglePlay} handleSeek={ed.handleSeek} waveformBars={ed.waveformBars} sourceAudio={ed.sourceAudio} marks={asking?.marks} />
       </section>
@@ -237,7 +242,7 @@ export function TakesResult({ ed, recipe, moment, landing, onRecipe, smaller, ex
         <div className="tk-list" ref={list}>
           <h1 id="tk-head" ref={heading} tabIndex={-1}>Here’s your {length} video</h1>
           <p className="sr-only" role="status">It’s {length} long.</p>
-          <p className="lead">Switch off anything you don’t want. Your clip itself never changes.</p>
+          <p className="lead">{recipe.take.id === 'own' ? 'The changes you made in the editor are in it. ' : ''}Switch off anything you don’t want. Your clip itself never changes.</p>
           <div className="tk-rows">
             {rows.map((r) => <Switch key={r.id} className={`r-${r.id}${mark?.id === r.id ? ' new' : ''}`} icon={r.icon} title={r.title} note={r.note} on={r.on} onChange={(on) => { setSaid(null); setMark(null); onRecipe(flip(recipe, r.id, on), `${r.title}: ${on ? 'on' : 'off'}`); }} />)}
           </div>
@@ -272,7 +277,7 @@ export function TakesResult({ ed, recipe, moment, landing, onRecipe, smaller, ex
           {busy && !exported ? <p>The captions aren’t ready. A video saved now won’t have them.</p> : null}
           {exported ? (
             <>
-              <button type="button" className={saved ? 'sec' : 'pri'} onClick={onDownload}><SuIcon name="down" size={18} />{saved ? 'Download again' : 'Download'}</button>
+              <button type="button" className={saved ? 'sec' : 'pri'} onClick={onDownload}><SuIcon name="down" size={18} />{saved ? 'Save it again' : 'Save the video'}</button>
               <button type="button" className={saved ? 'pri' : 'sec'} onClick={onPost}><SuIcon name="send" size={17} />Write the post</button>
             </>
           ) : <button type="button" className="pri" disabled={Boolean(ed.cannotMake) || !ed.timelineReady()} onClick={save}><SuIcon name="down" size={18} />Save the {length} video</button>}
