@@ -602,7 +602,7 @@ pub async fn assistant_check(
             .show() == rfd::MessageDialogResult::Yes;
         Ok(ok.then_some(id))
     }).await;
-    if !finish_review(&shelf, &ticket)? {
+    if !finish_review(&shelf, &ticket, Instant::now)? {
         return Ok("expired".into());
     }
     let approved = approved?;
@@ -613,7 +613,11 @@ pub async fn assistant_check(
     Ok("opened".into())
 }
 
-fn finish_review(shelf: &Shelf, ticket: &str) -> Result<bool, String> {
+fn finish_review(
+    shelf: &Shelf,
+    ticket: &str,
+    now: impl FnOnce() -> Instant,
+) -> Result<bool, String> {
     let mut current = shelf
         .assistant
         .lock()
@@ -621,7 +625,7 @@ fn finish_review(shelf: &Shelf, ticket: &str) -> Result<bool, String> {
     let Some(offer) = current.as_ref().filter(|offer| offer.token == ticket) else {
         return Ok(false);
     };
-    let valid = offer.started.elapsed() < Duration::from_secs(600);
+    let valid = now().duration_since(offer.started) < Duration::from_secs(600);
     current.take();
     Ok(valid)
 }
@@ -633,21 +637,26 @@ mod tests {
     #[test]
     fn an_open_review_expires_and_cannot_consume_a_later_offer() {
         let shelf = Shelf::default();
-        let publish = |token: &str, elapsed: u64| {
+        // Backdating an Instant can underflow on a freshly booted Windows runner.
+        let started = Instant::now();
+        let publish = |token: &str| {
             *shelf.assistant.lock().unwrap() = Some(Offer {
                 id: "one".into(),
                 token: token.to_owned(),
-                started: Instant::now() - Duration::from_secs(elapsed),
+                started,
             });
         };
-        publish("old", 601);
-        assert!(!finish_review(&shelf, "old").unwrap());
-        publish("cancelled", 0);
+        let finish = |ticket: &str, seconds| {
+            finish_review(&shelf, ticket, || started + Duration::from_secs(seconds)).unwrap()
+        };
+        publish("old");
+        assert!(!finish("old", 600));
+        publish("cancelled");
         shelf.stop();
-        assert!(!finish_review(&shelf, "cancelled").unwrap());
-        publish("new", 0);
-        assert!(!finish_review(&shelf, "old").unwrap());
-        assert!(finish_review(&shelf, "new").unwrap());
-        assert!(!finish_review(&shelf, "new").unwrap());
+        assert!(!finish("cancelled", 0));
+        publish("new");
+        assert!(!finish("old", 0));
+        assert!(finish("new", 599));
+        assert!(!finish("new", 599));
     }
 }
