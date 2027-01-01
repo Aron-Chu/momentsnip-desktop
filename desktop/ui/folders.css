@@ -1,0 +1,97 @@
+/* Shared by the offline gallery and the Windows contact sheet. */
+.ms-library, .ms-folder-dialog {
+  --paper-tint:var(--tint,var(--ms-well));
+  --paper-base:var(--bg,var(--ms-raised));
+  --text-main:var(--fg,var(--ms-text));
+  --text-note:var(--muted,var(--ms-text-2));
+  --text-edge:var(--edge,var(--ms-line-hi));
+  --text-strong:var(--mark,var(--ms-paper));
+  --text-button:var(--mark-ink,var(--ms-on-paper));
+}
+.ms-library{display:grid;grid-template-columns:212px minmax(0,1fr);gap:28px;align-items:start}
+.ms-content{min-width:0}
+.ms-tree{position:sticky;top:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.ms-tree nav{overflow:auto;max-height:min(65vh,685px);padding:4px;margin:-4px;scrollbar-width:thin}
+.ms-tree h3{font:inherit;font-size:14px;font-weight:750;line-height:1.5;color:var(--text-note);margin:16px 0 8px;padding:16px 10px 0;border-top:1px solid var(--text-edge)}
+.ms-tree p{font-size:14px;line-height:1.45;color:var(--text-note);padding:0 10px 6px;max-width:30ch}
+.ms-library .ms-tree button,.ms-library .ms-bulk button,.ms-folder-dialog button{
+  display:inline-flex;align-items:center;gap:8px;min-height:42px;min-width:0;padding:0 10px;border:0;border-radius:9px;
+  color:var(--text-main);background:transparent;font:inherit;font-size:14px;font-weight:720;cursor:pointer
+}
+.ms-library .ms-tree button:hover,.ms-library .ms-bulk button:hover,.ms-folder-dialog button:hover{background:var(--paper-tint)}
+.ms-library .ms-tree button{justify-content:flex-start}
+.ms-tree svg,.ms-bulk svg,.ms-folder-dialog svg,.ms-library .ms-check svg{width:18px;height:18px;flex:none;pointer-events:none}
+.ms-tree span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;pointer-events:none}
+.ms-tree small{margin-left:auto;color:var(--text-note);font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
+.ms-folder-row{display:flex;align-items:center;min-width:0;gap:2px}
+.ms-folder-row[data-level="2"]{margin-inline-start:12px}
+.ms-folder-row[data-level="3"]{margin-inline-start:24px}
+.ms-folder-row[data-level="4"]{margin-inline-start:36px}
+.ms-tree button[data-folder]{flex:1}
+.ms-tree button[aria-current=true]{background:var(--paper-tint);font-weight:850}
+.ms-tree button[aria-current=true] svg{fill:var(--text-main);stroke:var(--text-main)}
+.ms-tree .ms-rename{width:38px;justify-content:center;color:var(--text-note)}
+.ms-library .ms-tree button.over{background:var(--text-strong);color:var(--text-button)}
+.ms-tree button.over :is(small,svg){color:inherit}
+.ms-tree .ms-hint{margin:0;padding:8px 10px;font-weight:700;color:var(--text-main)}
+.is-lifted{opacity:.45}
+.ms-ghost{position:fixed;top:-600px;left:0;display:grid;padding:14px;pointer-events:none}
+.ms-ghost canvas{grid-area:1/1;width:144px;height:81px;border-radius:10px;border:2px solid var(--ms-paper,#faf9f4);background:var(--ms-well,#3a3035)}
+.ms-ghost canvas:nth-last-of-type(2){transform:rotate(-5deg)}
+.ms-ghost canvas:nth-last-of-type(3){transform:rotate(6deg)}
+.ms-ghost b{grid-area:1/1;place-self:start end;z-index:1;margin:-10px;min-width:30px;padding:5px 9px;border-radius:15px;text-align:center;font:800 15px/20px var(--brand,system-ui);background:var(--ms-paper,#faf9f4);color:var(--ms-on-paper,#241c21)}
+.ms-ghost-folder{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:9px;font:750 14px/1.3 var(--ui,system-ui);background:var(--ms-paper,#faf9f4);color:var(--ms-on-paper,#241c21)}
+.ms-ghost-folder svg{width:18px;height:18px}
+.ms-lasso{position:fixed;z-index:5;pointer-events:none;border:1.5px solid var(--ms-lime,#e8ff5a);border-radius:4px;background:rgb(232 255 90/.12)}
+.ms-tree .ms-picker{display:none!important}
+.ms-tree .ms-new{border:1px solid var(--text-edge)}
+.ms-bulk{position:sticky;top:6px;background:var(--paper-base);color:var(--text-main);z-index:4;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding:6px 0 10px;margin-bottom:14px;border-bottom:1px solid var(--text-edge);font-size:14px}
+.ms-bulk strong{font-weight:800;margin-right:auto}
+.ms-library [hidden],.ms-bulk[hidden]{display:none!important}
+.ms-folder-dialog .ms-primary,.ms-library .ms-bulk .ms-primary{color:var(--text-button);background:var(--text-strong);padding:0 14px}
+.ms-folder-dialog .ms-primary:hover,.ms-library .ms-bulk .ms-primary:hover{background:var(--text-strong);filter:brightness(1.1)}
+.ms-library [data-folder-card]{position:relative;scroll-margin-top:90px}
+.ms-library .ms-check{display:grid;position:absolute;z-index:2;top:2px;left:2px;place-items:center;min-height:44px;min-width:44px;padding:0;cursor:pointer;border:none;background:transparent}
+.ms-library .ms-check svg{width:23px;height:23px;padding:1px;border-radius:7px;border:2px solid var(--paper,var(--ms-paper));background:rgb(36 28 33/.74);stroke:transparent}
+.ms-library .ms-check[aria-checked=true] svg{background:var(--lime,var(--ms-lime));border-color:var(--ink,var(--ms-on-lime));stroke:var(--ink,var(--ms-on-lime))}
+.ms-library .ms-check:hover,.ms-library .ms-check:active{background:transparent}
+.ms-library .ms-check:focus-visible{outline:2px solid var(--paper,var(--ms-paper));outline-offset:-5px}
+.ms-library .is-selected :is(.picture,canvas){outline:3px solid var(--text-main);outline-offset:2px}
+.ms-folder-dialog{width:min(416px,calc(100vw - 32px));padding:24px;background:var(--paper-base);color:var(--text-main);border-radius:16px}
+.ms-folder-dialog h2{font-size:22px;font-weight:800;margin:0 0 20px;line-height:1.2}
+.ms-folder-dialog form label{display:grid;gap:6px;font-size:14px;color:var(--text-note);margin:10px 0;overflow-wrap:anywhere}
+.ms-folder-dialog label.ms-move{display:flex;align-items:center;gap:8px}
+.ms-folder-dialog label.ms-move input{width:18px;height:18px;flex-shrink:0;accent-color:var(--text-main)}
+.ms-folder-dialog :is(input[type=text],select){display:block;width:100%;height:44px;min-width:0;background:var(--paper-tint);color:var(--text-main);border:1px solid currentColor;border-radius:9px;padding:0 10px;font:inherit;font-size:16px}
+.ms-folder-dialog option{background:var(--paper-base);color:var(--text-main)}
+.ms-folder-dialog p,.ms-folder-dialog [role=alert]{font-size:14px;line-height:1.5;margin:12px 0;color:var(--text-note);overflow-wrap:anywhere}
+.ms-folder-dialog [role=alert]:not(:empty){font-weight:800;color:var(--text-main)}
+.ms-folder-dialog .ms-submit{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px}
+@media(max-width:940px){
+  .ms-library{grid-template-columns:minmax(0,1fr);gap:14px}
+  .ms-tree{position:static;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+  .ms-tree nav{grid-column:1/-1;grid-row:2;max-height:38dvh;margin-block:2px}
+  .ms-tree:not(.expanded) nav{display:none}
+  .ms-tree .ms-picker{display:flex!important;background:var(--paper-tint)}
+  .ms-tree .ms-picker svg:last-child{margin-left:auto}
+  .ms-tree.expanded .ms-picker svg:last-child{transform:rotate(180deg)}
+  .ms-bulk{top:0}
+  /* Dragging in a narrow window: the folders rise from the bottom edge, where the pointer can reach. */
+  .ms-tree.lifting{position:fixed!important;inset:auto 0 0;z-index:9;display:block;padding:12px 16px 16px;border-radius:16px 16px 0 0;border-top:1px solid var(--text-edge);background:var(--paper-base);box-shadow:0 -18px 40px -18px #000}
+  .ms-tree.lifting nav{display:block;max-height:42dvh}
+  .ms-tree.lifting .ms-hint{min-height:3.2em}
+  .ms-tree.lifting :is(.ms-picker,.ms-rename){display:none!important}
+}
+@media(max-width:580px){
+  .ms-folder-dialog{padding:18px}
+  .ms-library .ms-bulk button{padding:0 8px;white-space:normal;text-align:left;line-height:1.2}
+  .ms-bulk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  .ms-bulk strong{grid-column:1/-1}
+  .ms-library .ms-bulk button{min-height:40px;padding-inline:5px;gap:5px}
+  .ms-library [data-folder-card]{scroll-margin-top:160px}
+}
+@media(forced-colors:active){
+  .ms-check svg,.ms-library .ms-tree button{border:1px solid ButtonText}
+  .ms-check[aria-checked=true] svg{stroke:Highlight}
+  .ms-tree [aria-current=true]{outline:2px solid Highlight;outline-offset:-2px}
+}

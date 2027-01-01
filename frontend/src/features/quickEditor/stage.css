@@ -1,0 +1,2566 @@
+/*
+ * The Stage look for /editor: the source on the left with the part each layout
+ * keeps, the vertical output in the middle, framing on the right, and trim and
+ * playback along the bottom. Every surface is solid: no glass, no live blur, and
+ * nothing blurred over the moving video. The sample opens over its own scene
+ * (a still of the sample, never a blur of it); an opened file gets a quiet dark
+ * desk. One main action per screen, a neutral pill. Loaded after
+ * quickEditor.css; the Pro inspector, the Loadout cards and the export dialog
+ * keep their own rules there.
+ */
+
+.st-app,
+.st-review,
+.cd-done {
+  --st-v: #b89aff;
+  --st-action: #f5f4f8;
+  --st-v-ink: #13121a;
+  --st-mut: #b2b1be;
+  --st-edge: #303037;
+  --st-track: #686874;
+  --st-panel: #17161f;
+  --st-panel-line: #ffffff38;
+  --st-raised: #232329;
+  --st-field: #0f0f13;
+  --st-focus: #8adffc;
+  --st-head: 69px;
+  --st-gap: clamp(18px, 2.2vw, 44px);
+}
+
+/* A reserved desktop scrollbar reduces the available width below 320px. */
+body:has(.qe-shell.st-app) {
+  min-width: 0;
+}
+
+.st-app {
+  --st-foot: clamp(160px, 18vh, 202px);
+  --st-desk: max(518px, calc(100svh - var(--st-head) - var(--st-foot)));
+  /* The output column: as tall as the desk allows, never wider than 30% of the window. */
+  --st-out-w: min(30vw, calc((var(--st-desk) - 44px) * 0.5625));
+
+  background: #0b0b0e;
+  letter-spacing: -0.012em;
+}
+
+.st-app :focus-visible,
+.st-review :focus-visible {
+  outline: 3px solid var(--st-focus);
+  outline-offset: 3px;
+}
+
+.st-ico {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+/* ---------- Buttons ---------- */
+
+.st-main,
+.st-quiet,
+.st-round,
+.st-icon-btn,
+.st-reset,
+.st-replace,
+.st-start,
+.st-play,
+.st-more__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+.st-main:disabled,
+.st-quiet:disabled,
+.st-icon-btn:disabled,
+.st-reset:disabled {
+  color: #6c6b78;
+  cursor: default;
+}
+
+/* The one main action: Review clip, Choose a clip, Make MP4. */
+.st-main {
+  height: 40px;
+  flex: none;
+  gap: 12px;
+  border-radius: 30px;
+  background: var(--st-action);
+  box-shadow:
+    inset 0 1px 1px #fff,
+    0 3px 18px #100c2618;
+  color: var(--st-v-ink);
+  font-size: 14px;
+  font-weight: 650;
+  padding: 0 20px;
+  white-space: nowrap;
+}
+
+.st-main .st-ico {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+}
+
+.st-main:hover:not(:disabled) {
+  background: #fff;
+}
+
+.st-main:disabled {
+  background: #3a3846;
+  color: #b2b1be;
+  box-shadow: none;
+}
+
+.st-main--big {
+  height: 46px;
+  font-size: 15px;
+  padding: 0 22px;
+}
+
+.st-quiet {
+  min-height: 36px;
+  border: 1px solid #3a3a44;
+  border-radius: 10px;
+  background: var(--st-raised);
+  color: #eeedf8;
+  font-size: 14px;
+  font-weight: 550;
+  padding: 0 13px;
+  white-space: nowrap;
+}
+
+.st-quiet .st-ico {
+  width: 17px;
+  height: 17px;
+}
+
+.st-quiet:hover:not(:disabled) {
+  background: #2d2c35;
+}
+
+.st-quiet--big {
+  min-height: 46px;
+  border-radius: 30px;
+  font-size: 15px;
+  padding: 0 22px;
+}
+
+.st-round {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 1px solid #fff4;
+  border-radius: 50%;
+  background: #15131dcf;
+  color: #fff;
+}
+
+.st-round .st-ico {
+  width: 18px;
+  height: 18px;
+}
+
+.st-round:hover {
+  background: #584f6e;
+}
+
+/* ---------- Top bar ---------- */
+
+.st-app .st-top {
+  position: relative;
+  z-index: 5;
+  height: var(--st-head);
+  min-height: 0;
+  grid-template-areas: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 24px;
+  border-bottom: 1px solid #ffffff18;
+  background: #151420;
+  padding: 0 2.2vw;
+}
+
+.st-app .st-top .cd-brand {
+  grid-area: auto;
+}
+
+.st-app .st-top .cd-brand__name {
+  display: inline;
+  font-size: 20px;
+  font-weight: 720;
+  letter-spacing: -0.045em;
+}
+
+.st-app .st-top .cd-top__note {
+  grid-column: 3;
+  color: var(--st-mut);
+}
+
+.st-file {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 13px;
+  border-left: 1px solid #ffffff29;
+  font-size: 15px;
+  padding-left: 24px;
+}
+
+.st-file__name {
+  display: flex;
+  min-width: 0;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.st-file__head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.st-file__ext {
+  flex: none;
+}
+
+.st-file__tag {
+  flex: none;
+  border: 1px solid #bca0ff29;
+  border-radius: 7px;
+  background: #bca0ff1c;
+  color: #d8caff;
+  font-size: 12px;
+  letter-spacing: 0.005em;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+
+.st-top__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: #d9d7e4;
+}
+
+.st-icon-btn:hover:not(:disabled) {
+  background: #ffffff0f;
+}
+
+.st-review-btn {
+  margin-left: 12px;
+}
+
+/* ---------- Desk: source, output, framing ---------- */
+
+.qe-shell.st-app[data-has-source='true'] {
+  height: 100dvh;
+}
+
+.st-app .st-desk {
+  display: grid;
+  height: auto;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) var(--st-out-w) minmax(0, 1fr);
+  align-items: center;
+  gap: 3.5vw;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 35%, transparent, #09091166 70%),
+    radial-gradient(ellipse at 50% 0%, #1b1730 0%, #0d0c12 70%);
+  padding: 14px 4vw;
+}
+
+.st-card {
+  min-width: 0;
+  border: 1px solid var(--st-panel-line);
+  border-radius: 20px;
+  background: var(--st-panel);
+  box-shadow: 0 14px 40px #0e061e30;
+  padding: 18px;
+}
+
+.st-rowhead {
+  display: flex;
+  min-height: 36px;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.st-rowhead--aside {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.st-rowhead h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+.st-size {
+  margin-left: auto;
+  color: #c6c2d1;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  padding-top: 3px;
+}
+
+/* ---------- Source ---------- */
+
+.st-source {
+  align-self: center;
+}
+
+.st-replace {
+  min-height: 28px;
+  gap: 6px;
+  border-radius: 8px;
+  color: var(--st-mut);
+  font-size: 13px;
+  padding: 0 6px;
+}
+
+.st-rowhead h2 + .st-replace {
+  margin-left: auto;
+}
+
+.st-replace .st-ico {
+  width: 16px;
+  height: 16px;
+}
+
+.st-replace:hover {
+  background: #ffffff0f;
+  color: #fff;
+}
+
+.st-frame {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 15px;
+  background: #1a1922;
+}
+
+.st-frame::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff25;
+  content: '';
+  pointer-events: none;
+}
+
+.st-srcframe {
+  width: 100%;
+  box-shadow: 0 0 0 1px #ffffff1f;
+  touch-action: none;
+}
+
+.st-srcframe canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.st-crop,
+.st-cam {
+  position: absolute;
+  box-sizing: border-box;
+  touch-action: none;
+}
+
+.st-crop {
+  z-index: 1;
+  border: 2px solid #fff;
+  border-radius: 7px;
+  box-shadow: 0 0 0 100vw #0d081d65;
+  cursor: grab;
+}
+
+.st-srcframe[data-dragging='true'] .st-crop {
+  cursor: grabbing;
+}
+
+.st-cam {
+  z-index: 2;
+  border: 2px solid var(--st-v);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px #160a26aa;
+  cursor: move;
+}
+
+/* Inside the frame an outline would be cut off at its edges, so the ring is drawn inside. */
+.st-crop:focus-visible,
+.st-cam:focus-visible {
+  outline: none;
+}
+
+.st-crop:focus-visible {
+  box-shadow:
+    0 0 0 100vw #0d081d65,
+    inset 0 0 0 3px var(--st-focus);
+}
+
+.st-cam:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--st-focus);
+}
+
+.st-cam__size {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px 0 6px;
+  background: var(--st-v);
+  cursor: nwse-resize;
+}
+
+.st-grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid #fff4;
+  border-radius: 50%;
+  background: #15131dcf;
+  box-shadow: 0 2px 7px #0003;
+  color: #fff;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.st-grip .st-ico {
+  width: 22px;
+  height: 22px;
+}
+
+.st-pin {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  left: 9px;
+  border: 1px solid #fff3;
+  border-radius: 20px;
+  background: #100f19d9;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 570;
+  letter-spacing: 0;
+  line-height: 1;
+  padding: 6px 9px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.st-cam .st-pin {
+  top: 50%;
+  left: 50%;
+  border: 0;
+  background: #cfbdff;
+  color: #171224;
+  transform: translate(-50%, -50%);
+}
+
+.st-below {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: var(--st-mut);
+  font-size: 14px;
+  padding-top: 15px;
+}
+
+.st-below > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+}
+
+.st-below p {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.st-below .st-ico {
+  width: 17px;
+  height: 17px;
+}
+
+.st-reset {
+  flex: none;
+  min-height: 32px;
+  gap: 7px;
+  border-radius: 8px;
+  color: #edeaf8;
+  padding: 0 4px;
+}
+
+.st-reset .st-ico {
+  width: 17px;
+  height: 17px;
+}
+
+.st-reset:hover:not(:disabled) {
+  color: var(--st-v);
+}
+
+/* Adjust boxes takes the source panel's place, with every box the layouts use. */
+.st-cropping {
+  display: grid;
+  max-height: 100%;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.st-cropping .st-rowhead {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.st-cropstage {
+  display: grid;
+  min-width: 0;
+}
+
+/* The two tags sit at opposite corners, so they read when the boxes overlap. */
+.st-cropstage [data-role='game'] .qe-crop-tag {
+  right: 4px;
+  left: auto;
+}
+
+.st-cropstage .qe-crop {
+  --qe-phone-h: 100%;
+}
+
+.st-note {
+  margin: 0;
+  color: var(--st-mut);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* ---------- Output ---------- */
+
+.st-output {
+  display: grid;
+  min-width: 0;
+  max-height: 100%;
+  grid-column: 2;
+  align-content: center;
+  gap: 12px;
+}
+
+.st-shell {
+  border-radius: 22px;
+  background: linear-gradient(160deg, #eee3ff75, #f2e8ff36);
+  box-shadow:
+    inset 0 1px 1px #ffffff8c,
+    0 10px 30px #13072540;
+  padding: 6px;
+}
+
+.st-portrait {
+  width: 100%;
+  max-height: calc(var(--st-desk) - 40px);
+  margin: auto;
+}
+
+.st-portrait canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.st-zoom {
+  position: absolute;
+  z-index: 4;
+  right: 16px;
+  bottom: 16px;
+}
+
+.st-guide span {
+  position: absolute;
+  z-index: 2;
+  border: 1.5px dashed #ffffffb0;
+  border-radius: 4px;
+  background: #0b0a1440;
+  pointer-events: none;
+}
+
+.st-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  border: 1px solid #ffffff2c;
+  border-radius: 12px;
+  background: #1d1b26;
+  color: #eeedf8;
+  font-size: 13px;
+  padding: 8px 12px;
+}
+
+/* ---------- Framing ---------- */
+
+.st-inspector {
+  display: flex;
+  width: 100%;
+  max-width: 355px;
+  max-height: 100%;
+  flex-direction: column;
+  align-self: center;
+  justify-self: end;
+  font-size: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.st-prompt {
+  margin-bottom: 14px;
+}
+
+/* The question itself reads first; what is kept, and for how long, sits under it. */
+.st-prompt .cd-card__note:first-child {
+  color: #f4f3f8;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.st-notice {
+  margin: 0 0 10px;
+  color: #e9e2ff;
+  font-size: 13px;
+}
+
+.st-notice:empty {
+  display: none;
+}
+
+.st-inspector > .st-note {
+  margin-top: 8px;
+}
+
+.st-controls {
+  display: flex;
+  flex-direction: column;
+}
+
+.st-adjust {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin-top: clamp(12px, 2vh, 25px);
+  row-gap: 4px;
+}
+
+.st-adjust:has(.st-center) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 6px;
+}
+
+.st-center {
+  min-height: 30px;
+  margin-block: -4px;
+  padding: 0 9px;
+  border: 1px solid #595963;
+  border-radius: 8px;
+  color: #f5f4f8;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.st-center[aria-disabled='true'] {
+  border-color: transparent;
+  color: var(--st-mut);
+  cursor: default;
+}
+
+.st-center[aria-disabled='false']:hover {
+  background: var(--st-raised);
+}
+
+.st-adjust output {
+  min-width: 4.5ch;
+  text-align: right;
+  color: #f5f4f8;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-adjust input {
+  grid-column: 1 / -1;
+}
+
+.st-blurnote {
+  font-size: 14px;
+  padding-top: 15px;
+}
+
+.st-adjust input[type='range'],
+:is(.st-review, .pe-stage) input[type='range'] {
+  --st-track: #686874;
+  --st-ink: #ececf1;
+
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.st-adjust input[type='range']::-webkit-slider-runnable-track,
+:is(.st-review, .pe-stage) input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 5px;
+  background: linear-gradient(
+    to right,
+    var(--st-ink) var(--st-progress, 50%),
+    var(--st-track) var(--st-progress, 50%)
+  );
+}
+
+.st-adjust input[type='range']::-webkit-slider-thumb,
+:is(.st-review, .pe-stage) input[type='range']::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  appearance: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px #0005, 0 1px 4px #0007;
+}
+
+.st-adjust input[type='range']::-moz-range-track,
+:is(.st-review, .pe-stage) input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 5px;
+  background: linear-gradient(
+    to right,
+    var(--st-ink) var(--st-progress, 50%),
+    var(--st-track) var(--st-progress, 50%)
+  );
+}
+
+.st-adjust input[type='range']::-moz-range-thumb,
+:is(.st-review, .pe-stage) input[type='range']::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+@media (forced-colors: none) {
+  :is(.st-adjust, .st-review, .pe-stage) input[type='range']:is(:hover, :active, :focus-visible)::-webkit-slider-thumb {
+    box-shadow: 0 0 0 5px #ffffff24, 0 1px 4px #0007;
+  }
+
+  :is(.st-adjust, .st-review, .pe-stage) input[type='range']:is(:hover, :active, :focus-visible)::-moz-range-thumb {
+    box-shadow: 0 0 0 5px #ffffff24, 0 1px 4px #0007;
+  }
+
+  :is(.st-main, .st-quiet, .st-icon-btn, .st-play, .st-describe, .st-center, .pe-dialog button):active:not(:disabled, [aria-disabled='true']) {
+    box-shadow: inset 0 0 0 2px #858594;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.st-main, .st-quiet, .st-icon-btn, .st-play, .st-describe, .st-center, .pe-dialog button) {
+    transition: background-color var(--rf-motion-fast), color var(--rf-motion-fast), box-shadow var(--rf-motion-fast);
+  }
+}
+
+.st-sub {
+  border-top: 1px solid var(--st-edge);
+  margin: clamp(10px, 2vh, 24px) 0 0;
+  padding-top: clamp(14px, 2.2vh, 26px);
+}
+
+.st-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  font-weight: 550;
+}
+
+.st-toggle input {
+  width: 42px;
+  height: 26px;
+  flex: none;
+  margin: 0;
+  appearance: none;
+  border-radius: 18px;
+  background: #505059;
+  cursor: pointer;
+  padding: 3px;
+}
+
+.st-toggle input::after {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  content: '';
+}
+
+.st-toggle input:checked {
+  background: var(--st-v);
+}
+
+.st-toggle input:checked::after {
+  background: #191524;
+  transform: translateX(16px);
+}
+
+.st-words {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #37373e;
+  border-radius: 7px;
+  margin-top: 12px;
+  background: var(--st-field);
+  color: #fff;
+  font: inherit;
+  padding: 9px 11px;
+}
+
+.st-words::placeholder {
+  color: #8d8b99;
+}
+
+.st-spec {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  border-top: 1px solid var(--st-edge);
+  margin: clamp(14px, 2.2vh, 24px) 0 0;
+  color: var(--st-mut);
+  font-size: 13px;
+  padding-top: clamp(14px, 2.2vh, 22px);
+}
+
+.st-spec dt,
+.st-spec dd {
+  margin: 0;
+}
+
+.st-spec dd {
+  color: #eeedf8;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  text-align: right;
+}
+
+.st-more {
+  border-top: 1px solid var(--st-edge);
+  margin-top: 14px;
+  padding-top: 10px;
+}
+
+.st-more__toggle {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  border-radius: 9px;
+  padding: 0 6px;
+  text-align: left;
+}
+
+.st-more__toggle span {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.st-more__toggle small {
+  overflow: hidden;
+  color: var(--st-mut);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-more__toggle:hover {
+  background: #ffffff0b;
+}
+
+.st-more__toggle[aria-expanded='true'] .st-ico:last-child {
+  transform: rotate(180deg);
+}
+
+.st-more__body {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+/* The Loadout's cards and the pads sit inside the framing panel. */
+.st-more__body .cd-loadout {
+  overflow: visible;
+}
+
+.st-more__body .cd-card {
+  border-color: #2c2b33;
+  border-radius: 14px;
+  background: #1d1c25;
+  padding: 12px;
+}
+
+.st-more__body .cd-pads {
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+}
+
+/* The beat effects already placed, each with its own remove. */
+.st-app .cd-sparklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-app .cd-sparklist li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #34333d;
+  border-radius: 9px;
+  background: #211f2a;
+  font-size: 13px;
+  font-weight: 550;
+  padding-left: 10px;
+}
+
+.st-app .cd-sparklist__at {
+  color: var(--st-mut);
+  font-variant-numeric: tabular-nums;
+  font-weight: 450;
+}
+
+.st-app .cd-sparklist button {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #d9d7e4;
+  cursor: pointer;
+  padding: 0;
+}
+
+.st-app .cd-sparklist button:hover {
+  background: #ffffff12;
+  color: #fff;
+}
+
+.st-app .cd-sparklist svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- Trim and playback ---------- */
+
+.st-timeline {
+  /* Playback is next to Review in tab order and below the preview on screen. */
+  order: 1;
+  display: flex;
+  height: var(--st-foot);
+  flex: none;
+  flex-direction: column;
+  border-top: 1px solid #2a2a32;
+  background: #14131bf7;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 var(--st-gap) 20px;
+}
+
+.st-tools {
+  display: flex;
+  height: 32%;
+  min-height: 52px;
+  align-items: center;
+  gap: 14px;
+}
+
+.st-start {
+  width: 28px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+.st-play {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  background: #f3f1fa;
+  color: #111;
+}
+
+.st-play .st-ico {
+  width: 16px;
+  height: 16px;
+}
+
+.st-play:hover {
+  background: #fff;
+}
+
+.st-time {
+  font-weight: 560;
+}
+
+.st-full,
+.st-hint {
+  color: var(--st-mut);
+}
+
+.st-hint {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.st-length {
+  border-left: 1px solid #44434e;
+  font-weight: 600;
+  padding-left: 15px;
+}
+
+.st-protl {
+  min-height: 32px;
+  margin-left: 4px;
+  font-size: 13px;
+}
+
+.st-track {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  margin: 0 8px;
+}
+
+.st-ruler {
+  position: relative;
+  height: 23%;
+  background: repeating-linear-gradient(90deg, #44434e 0 1px, transparent 1px calc(100% / 32)) bottom / 100% 5px
+    no-repeat;
+  color: var(--st-mut);
+  font-size: 12px;
+}
+
+.st-ruler span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.st-ruler span:first-child {
+  transform: none;
+}
+
+.st-ruler span:last-child {
+  transform: translateX(-100%);
+}
+
+.st-film,
+.st-trim,
+.st-gap {
+  position: absolute;
+  top: 27%;
+  height: 48%;
+}
+
+.st-film {
+  left: 0;
+  width: 100%;
+  border-radius: 7px;
+  background: #1f1d28;
+}
+
+/* Footage cut inside the kept span: rust, the colour of what is cut away. */
+.st-gap {
+  z-index: 1;
+  background: repeating-linear-gradient(135deg, #c8643c 0 2px, #0a0912d9 2px 8px);
+}
+
+.st-trim {
+  right: 0;
+  left: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.st-trim::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: linear-gradient(
+    to right,
+    #080812ba 0 var(--st-a),
+    transparent var(--st-a) var(--st-b),
+    #080812ba var(--st-b)
+  );
+  content: '';
+}
+
+.st-trim::after {
+  position: absolute;
+  right: calc(100% - var(--st-b));
+  left: var(--st-a);
+  height: 100%;
+  box-sizing: border-box;
+  border-block: 2px solid #c8afff;
+  content: '';
+}
+
+.st-trim input[type='range'] {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: -8px;
+  width: calc(100% + 16px);
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.st-trim input::-webkit-slider-runnable-track {
+  height: 100%;
+  background: transparent;
+}
+
+.st-trim input::-webkit-slider-thumb {
+  width: 16px;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  border-radius: 5px;
+  background:
+    linear-gradient(#282039, #282039) center / 3px 38% no-repeat,
+    #c8afff;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.st-trim input::-moz-range-track {
+  height: 100%;
+  background: transparent;
+}
+
+.st-trim input::-moz-range-thumb {
+  width: 16px;
+  height: 100%;
+  border: 0;
+  border-radius: 5px;
+  background:
+    linear-gradient(#282039, #282039) center / 3px 38% no-repeat,
+    #c8afff;
+  cursor: ew-resize;
+  pointer-events: auto;
+}
+
+.st-trim input:focus-visible {
+  outline: none;
+}
+
+.st-trim input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--st-focus);
+}
+
+.st-trim input:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px var(--st-focus);
+}
+
+.st-seek {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.st-track:has(.st-seek:focus-visible) {
+  border-radius: 8px;
+  outline: 3px solid var(--st-focus);
+  outline-offset: 4px;
+}
+
+.st-needle {
+  position: absolute;
+  z-index: 5;
+  top: max(21px, 23%);
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 2px 5px #0007;
+  pointer-events: none;
+}
+
+.st-needle::before {
+  position: absolute;
+  top: -4px;
+  left: -6px;
+  width: 14px;
+  height: 15px;
+  border-radius: 3px;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+  content: '';
+}
+
+.st-caplane {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 20%;
+}
+
+.st-chip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #372d50;
+  color: #ded0ff;
+  font-size: 12px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.st-chip .st-ico {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- Pro: the same desk, the lanes below ---------- */
+
+.st-app[data-deck='pro'] {
+  --st-lane-h: min(32dvh, 340px);
+  --st-foot: calc(53px + var(--st-lane-h));
+  --st-out-w: min(24vw, calc((var(--st-desk) - 130px) * 0.5625));
+}
+
+.st-app[data-deck='pro'] .st-output {
+  align-content: start;
+  overflow-y: auto;
+}
+
+.st-app .st-pro {
+  width: 100%;
+  max-width: 380px;
+  max-height: 100%;
+  align-self: stretch;
+  justify-self: end;
+  padding: 0;
+}
+
+.st-app .st-drawer {
+  flex: none;
+  border-top: 1px solid #2a2a32;
+  background: #14131b;
+}
+
+.st-app .st-drawer .cd-lanes {
+  max-height: var(--st-lane-h);
+}
+
+/* The rail: the effect pads. Beside the preview on a wide desk,
+   under it otherwise; the pads keep a size their names fit, so they wrap rather than shrink. */
+.st-rail {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 12px;
+}
+
+.st-app[data-backdrop='sample'] .st-rail {
+  background: #131219ed;
+  border-radius: 14px;
+  box-shadow: 0 0 0 5px #131219ed;
+}
+
+.st-rail .cd-deck {
+  width: 100%;
+}
+
+/* Above phone width the rail's pads are the phone's tiles: key and light, icon over name. The
+   line under the name stays in the pad's name for a screen reader. */
+@media (min-width: 761px) {
+  .st-rail .cd-deck {
+    gap: 8px;
+  }
+
+  .st-rail .cd-pads {
+    gap: 6px;
+  }
+
+  .st-rail .cd-pad {
+    min-height: 76px;
+    justify-items: center;
+    gap: 6px;
+    padding: 8px 4px;
+    text-align: center;
+  }
+
+  .st-rail .cd-pad__top {
+    width: 100%;
+    padding-inline: 2px;
+  }
+
+  .st-rail .cd-pad__name {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  .st-rail .cd-pad__sub {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Two columns with the rail under the preview: five pads in a row when they fit, else they wrap. */
+@media (min-width: 681px) and (max-width: 960px) {
+  .st-app[data-deck='pro'] .st-rail .cd-pads {
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  }
+}
+
+/* The desk in Pro holds the desk's height: the source sits in it, the Pro panel and the rail
+   scroll inside it, and nothing runs under the timeline. */
+@media (min-width: 961px) {
+  .st-app .st-desk {
+    grid-template-rows: minmax(0, 1fr);
+    container-type: size;
+  }
+
+  .st-app[data-deck='simple'] {
+    --st-head: 56px;
+    --st-foot: clamp(148px, 16vh, 174px);
+    --st-out-w: min(34vw, calc((var(--st-desk) - 24px) * 0.5625 + 8px));
+  }
+
+  .st-app[data-deck='simple'] .st-desk {
+    padding-block: 8px;
+  }
+
+  .st-app[data-deck='simple'] .st-timeline {
+    padding-bottom: 10px;
+  }
+
+  .st-app[data-deck='simple'] .st-shell {
+    padding: 4px;
+  }
+
+  .st-app[data-deck='simple'] .st-portrait {
+    max-height: none;
+  }
+
+  /* Keep a compact reference when there is no crop to position. */
+  .st-app[data-deck='simple'] .st-source[data-whole] {
+    width: min(100%, 348px);
+    justify-self: end;
+    padding: 12px;
+  }
+
+  /* A notice above the desk reduces the actual space. Scale the frame
+     with it, and leave room below the result if a framing issue appears. */
+  .st-app[data-deck='simple'] .st-output {
+    width: min(100%, calc((100cqh - 8px) * 0.5625 + 8px));
+    justify-self: center;
+  }
+
+  .st-app[data-deck='simple'] .st-output:has(.st-flag) {
+    width: min(100%, max(168px, calc((100cqh - 108px) * 0.5625)));
+    align-content: safe center;
+    overflow: auto;
+  }
+
+  .st-app[data-deck='simple'] .st-source {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  .st-app[data-deck='pro'] .st-desk > .st-source,
+  .st-app[data-deck='pro'] .st-desk > .st-cropping {
+    align-self: safe center;
+  }
+
+  /* A long hint under a short desk scrolls inside the card, as Adjust boxes does. */
+  .st-app[data-deck='pro'] .st-desk > .st-source {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  .st-app[data-deck='pro'] .st-output {
+    max-height: 100%;
+  }
+}
+
+/* Too narrow for the rail beside the preview: the output column widens to fit the pads in
+   two rows under the preview (three, then two) and scrolls on its own, as before. */
+@media (min-width: 961px) and (width < 1280px) {
+  .st-app[data-deck='pro'] .st-desk {
+    grid-template-columns: minmax(0, 1fr) max(var(--st-out-w), 212px) minmax(0, 1fr);
+  }
+
+  .st-app[data-deck='pro'] .st-output .st-shell {
+    width: var(--st-out-w);
+    justify-self: center;
+  }
+
+  /* The inset keeps a focused pad's ring inside the scrolling column. */
+  .st-app[data-deck='pro'] .st-rail {
+    padding: 0 6px 6px;
+  }
+
+  .st-app[data-deck='pro'] .st-rail .cd-pads {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .st-app[data-deck='pro'] .st-rail .cd-pad {
+    grid-column: span 2;
+  }
+
+  .st-app[data-deck='pro'] .st-rail .cd-pad:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+}
+
+/* Wide: source, then the preview with the rail beside it, then the Pro panel at its full width.
+   The preview takes the desk's height and the width left over; the source keeps what is left,
+   never taller than the desk. --st-pro-h is the desk's height under the timeline drawer.
+   The rail's floor keeps five pads at 56 px or more even when a long effects list gives it a scrollbar. */
+@media (min-width: 1280px) {
+  .st-app[data-deck='pro'] {
+    --st-pro-h: calc(100svh - var(--st-head) - var(--st-foot) - 28px);
+    --st-out-w: max(138px, min(calc((var(--st-pro-h) - 12px) * 0.5625), calc(32vw - 188px)));
+    --st-rail-w: clamp(320px, 22vw, 370px);
+    --st-src-max: calc((var(--st-pro-h) - 120px) * 1.7778 + 36px);
+  }
+
+  .st-app[data-deck='pro'] .st-desk {
+    grid-template-columns: minmax(0, var(--st-src-max)) calc(var(--st-out-w) + 14px + var(--st-rail-w)) minmax(0, 380px);
+    justify-content: center;
+    gap: clamp(20px, 2vw, 36px);
+    padding-inline: clamp(24px, 2.5vw, 48px);
+  }
+
+  .st-app[data-deck='pro'] .st-output {
+    height: 100%;
+    grid-template-columns: var(--st-out-w) var(--st-rail-w);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: stretch;
+    gap: 0 14px;
+    overflow: visible;
+  }
+
+  .st-app[data-deck='pro'] .st-output > .st-shell {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    align-self: center;
+  }
+
+  .st-app[data-deck='pro'] .st-output > .st-flag {
+    grid-column: 2;
+    grid-row: 1;
+    margin-bottom: 12px;
+  }
+
+  /* The rail scrolls on its own only when the desk is too short for it; the padding keeps a
+     focused pad's ring inside it. */
+  .st-app[data-deck='pro'] .st-rail {
+    max-height: 100%;
+    grid-column: 2;
+    grid-row: 2;
+    align-self: center;
+    overflow-y: auto;
+    margin: -6px;
+    padding: 6px;
+  }
+}
+
+@media (min-width: 1280px) and (max-height: 810px) {
+  .st-app[data-deck='pro'] {
+    --st-pro-h: calc(100svh - var(--st-head) - var(--st-foot) - 20px);
+  }
+}
+
+/* ---------- First open ---------- */
+
+.st-drop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.st-drop__fine {
+  max-width: 36em;
+  margin: 4px 0 0;
+  color: var(--st-mut);
+  font-size: 13px;
+}
+
+/* ---------- Review ---------- */
+
+.st-review {
+  width: min(94vw, max(360px, 48vh));
+  max-height: 96dvh;
+  border: 1px solid #ffffff25;
+  border-radius: 22px;
+  background: #191820;
+  box-shadow: 0 15px 100px #0008;
+  color: #fff;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.012em;
+  padding: 14px 20px 18px;
+}
+
+.st-review::backdrop {
+  background: #05040afa;
+}
+
+/* A dialog opens outside the editor's shell: it keeps the editor's typeface. */
+:is(.st-review, .cd-done, .qe-confirm, .pe-dialog, .tu-sheet) {
+  font-family: var(--rf-font-sans);
+}
+
+/* Keep controls stationary from the first frame, especially Cancel export
+   on short jobs that may complete while the dialog is still opening. */
+.st-review[open],
+.cd-done[open],
+.qe-confirm[open] {
+  animation-name: st-dialog-in;
+}
+
+@keyframes st-dialog-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.st-review__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.st-review__top strong {
+  font-size: 16px;
+  font-weight: 620;
+}
+
+/* The review's controls are 44 px to touch. Close draws a 34 px ring; a clear border makes up the rest. */
+.st-review .st-round {
+  width: 44px;
+  height: 44px;
+  border: 5px solid transparent;
+  background: #ffffff10;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px #fff4;
+}
+
+.st-review .st-main {
+  height: 44px;
+}
+
+.st-review .st-quiet {
+  min-height: 44px;
+}
+
+.st-review__frame {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 58dvh;
+  margin: auto;
+  border-radius: 14px;
+  background: #000;
+}
+
+/* With something to answer, the picture gives way so the answers and Make MP4 stay on screen. */
+.st-review:has(.st-check) .st-review__frame {
+  max-height: 40dvh;
+}
+
+.st-review__bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  color: #d8d6e3;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.st-review__bar .st-play {
+  background: #ffffff14;
+  color: #fff;
+}
+
+.st-review__facts {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  color: var(--st-mut);
+  font-size: 13px;
+}
+
+.st-review__facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.st-review__facts dt,
+.st-review__facts dd {
+  margin: 0;
+}
+
+.st-review__facts dd {
+  color: #eeedf8;
+  text-align: right;
+}
+
+.st-checks {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.st-check {
+  border: 1px solid var(--st-track);
+  border-radius: 12px;
+  background: var(--st-raised);
+  padding: 10px 12px;
+}
+
+.st-check[data-kind='stop'] {
+  border-color: var(--st-v);
+}
+
+.st-check h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.st-check p,
+.st-check__ready {
+  margin: 0;
+  color: #d8d6e3;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.st-check__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.st-review__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.st-review__more {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-review__more button {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  border: 1px solid #34333d;
+  border-radius: 10px;
+  background: #211f2a;
+  color: #fff;
+  cursor: pointer;
+  min-height: 44px;
+  font: inherit;
+  padding: 9px 12px;
+  text-align: left;
+}
+
+.st-review__more button:hover {
+  background: #2a2834;
+}
+
+.st-review__more small {
+  color: var(--st-mut);
+  font-size: 12px;
+}
+
+.st-review__fine {
+  margin: 12px 0 0;
+  color: #bbb8c9;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- Messages ---------- */
+
+.st-toast {
+  position: fixed;
+  z-index: 30;
+  bottom: 16px;
+  left: 50%;
+  width: max-content;
+  max-width: min(92vw, 520px);
+  margin: 0;
+  border: 1px solid #ff8a7a66;
+  border-radius: 12px;
+  background: #2d2c39;
+  box-shadow: 0 10px 30px #0007;
+  color: #fff;
+  padding: 12px 16px;
+  transform: translateX(-50%);
+}
+
+/* ---------- Short windows ---------- */
+
+@media (min-width: 961px) and (max-height: 810px) {
+  .st-app {
+    --st-desk: max(475px, calc(100svh - var(--st-head) - var(--st-foot)));
+  }
+
+  .st-app .st-desk {
+    padding-block: 10px;
+  }
+
+  .st-inspector {
+    padding: 11px 16px;
+  }
+
+  .st-adjust {
+    margin-top: 9px;
+    row-gap: 0;
+  }
+
+  .st-adjust input[type='range'] {
+    height: 30px;
+  }
+
+  .st-sub {
+    margin-top: 8px;
+    padding-top: 10px;
+  }
+
+  .st-words {
+    margin-top: 9px;
+    padding-block: 7px;
+  }
+
+  /* Both output facts share one row, so More tools stays in view without scrolling. */
+  .st-spec {
+    grid-template-columns: auto auto auto auto;
+    justify-content: space-between;
+    gap: 6px 8px;
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+
+  .st-more {
+    margin-top: 8px;
+    padding-top: 4px;
+  }
+
+  .st-more__toggle {
+    min-height: 36px;
+  }
+}
+
+@media (min-width: 961px) and (max-width: 1170px) {
+  .st-app .st-desk {
+    gap: 2.5vw;
+    padding-inline: 2.5vw;
+  }
+
+  .st-below {
+    font-size: 12px;
+  }
+
+  .st-hint {
+    display: none;
+  }
+}
+
+/* ---------- Narrow: two columns, the page scrolls ---------- */
+
+@media (max-width: 960px) {
+  .qe-shell.st-app[data-has-source='true'] {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .st-app {
+    --st-foot: 180px;
+    --st-gap: 20px;
+  }
+
+  .st-app .st-desk {
+    height: auto;
+    grid-template-columns: 1.38fr 1fr;
+    grid-template-rows: auto auto;
+    align-content: center;
+    align-items: start;
+    gap: 18px;
+    overflow: visible;
+    padding: 18px;
+  }
+
+  .st-app .st-desk > .st-source {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    padding: 12px;
+  }
+
+  .st-app .st-output {
+    max-height: none;
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .st-portrait {
+    max-height: none;
+  }
+
+  .st-app .st-desk > .st-inspector,
+  .st-app .st-desk > .st-pro {
+    max-width: none;
+    max-height: none;
+    grid-column: 1;
+    grid-row: 2;
+    overflow: visible;
+  }
+
+  .st-app[data-deck='simple'] .st-spec {
+    display: none;
+  }
+
+  .st-sub {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+
+  .st-adjust {
+    margin-top: 10px;
+  }
+
+  .st-inspector {
+    font-size: 13px;
+  }
+
+  .st-below {
+    font-size: 12px;
+  }
+
+  .st-top {
+    gap: 12px;
+  }
+
+  .st-file {
+    padding-left: 12px;
+  }
+
+  .st-hint {
+    display: none;
+  }
+
+  .st-app[data-deck='pro'] {
+    --st-lane-h: min(40dvh, 418px);
+    --st-foot: auto;
+  }
+
+  .st-app[data-deck='pro'] .st-output {
+    overflow: visible;
+  }
+}
+
+/* ---------- Phones ---------- */
+
+@media (max-width: 680px) {
+  .st-app {
+    --st-head: 60px;
+    --st-foot: 168px;
+    --st-gap: 16px;
+  }
+
+  .st-app .st-top {
+    gap: 8px;
+    padding: 0 14px;
+  }
+
+  .st-app .st-top .cd-brand__name {
+    font-size: 17px;
+  }
+
+  .st-app .st-top .cd-brand__home {
+    gap: 6px;
+  }
+
+  .st-app .st-top .cd-brand__mark {
+    width: 24px;
+    height: 24px;
+  }
+
+  .st-file {
+    border: 0;
+    padding: 0;
+  }
+
+  .st-file__name {
+    display: none;
+  }
+
+  .st-file__tag {
+    font-size: 11px;
+    padding: 4px 5px;
+  }
+
+  /* An opened file keeps its name: there is no tag to show instead. */
+  .st-file:not([data-sample]) .st-file__name {
+    display: flex;
+    font-size: 13px;
+  }
+
+  .st-app .st-top {
+    gap: 6px;
+  }
+
+  .st-top__actions {
+    gap: 1px;
+  }
+
+  /* Phones: every control is at least 44 × 44 to touch. Where the drawn shape is
+     smaller, a clear border makes up the rest, so it looks as designed. */
+  .st-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .st-icon-btn .st-ico {
+    width: 17px;
+    height: 17px;
+  }
+
+  .st-review-btn {
+    height: 44px;
+    gap: 6px;
+    margin-left: 6px;
+    /* 44 px tall to tap; the extra height is a clear border, so the pill still looks 34 px. */
+    border: solid transparent;
+    border-width: 5px 0;
+    background-clip: padding-box;
+    font-size: 12px;
+    padding: 0 11px;
+  }
+
+  .st-review-btn .st-ico {
+    display: none;
+  }
+
+  .st-start {
+    width: 44px;
+    height: 44px;
+  }
+
+  .st-play {
+    width: 44px;
+    height: 44px;
+    border: 5px solid transparent;
+    background-clip: padding-box;
+  }
+
+  .st-protl {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .st-app .cd-sparklist button {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Place playback just below the vertical result. The timeline is a sibling
+     of the desk in keyboard order, so use the shell's flex flow on phones. */
+  .st-app[data-deck='simple'] .st-desk {
+    display: contents;
+  }
+
+  /* The controls above Replace video change height as metadata arrives.
+     Keep the viewport still instead of following the focused button. */
+  .st-app[data-deck='simple']:has(.st-replace:focus) {
+    overflow-anchor: none;
+  }
+
+  .st-app[data-deck='simple'] .st-output {
+    order: 0;
+    width: min(calc(100% - 24px), max(140px, calc((100svh - 326px) * 0.5625)));
+    margin: 12px auto;
+  }
+
+  .st-app[data-deck='simple'] .st-desk > .st-source,
+  .st-app[data-deck='simple'] .st-desk > .st-inspector {
+    width: calc(100% - 24px);
+    order: 2;
+    margin: 12px auto 0;
+    padding: 12px;
+    border-radius: 14px;
+  }
+
+  /* Framing and Describe edit follow trim. The source is used to fine-tune
+     a layout, and moves to the top while actively adjusting boxes. */
+  .st-app[data-deck='simple'] .st-desk > .st-source {
+    order: 3;
+    margin-bottom: 12px;
+  }
+
+  .st-app[data-mode='crop'][data-deck='simple'] .st-desk > .st-cropping {
+    order: 0;
+  }
+
+  .st-app[data-mode='crop'][data-deck='pro'] .st-desk > .st-cropping {
+    grid-row: 1;
+  }
+
+  .st-app[data-mode='crop'][data-deck='pro'] .st-output {
+    grid-row: 2;
+  }
+
+  .st-shell {
+    border-radius: 15px;
+    padding: 4px;
+  }
+
+  .st-portrait {
+    border-radius: 12px;
+  }
+
+  .st-zoom {
+    right: 0;
+    bottom: 0;
+    width: 44px;
+    height: 44px;
+    border: 8px solid transparent;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px #fff4;
+  }
+
+  .st-zoom .st-ico {
+    width: 15px;
+    height: 15px;
+  }
+
+  .st-rowhead {
+    min-height: 30px;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .st-rowhead h2 {
+    font-size: 14px;
+  }
+
+  .st-size {
+    font-size: 12px;
+  }
+
+  .st-replace span {
+    display: none;
+  }
+
+  .st-replace {
+    min-width: 45px;
+    min-height: 45px;
+    margin-block: -7px;
+    padding: 0;
+  }
+
+  .st-pin {
+    display: none;
+  }
+
+  .st-grip {
+    width: 27px;
+    height: 27px;
+  }
+
+  .st-grip .st-ico {
+    width: 15px;
+    height: 15px;
+  }
+
+  .st-srcframe,
+  .st-crop {
+    border-radius: 8px;
+  }
+
+  .st-crop,
+  .st-cam {
+    border-width: 1px;
+  }
+
+  .st-below {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 9px;
+    padding-top: 10px;
+  }
+
+  .st-below > div {
+    align-items: flex-start;
+  }
+
+  .st-app .st-desk > .st-inspector,
+  .st-app .st-desk > .st-pro {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    border-radius: 14px;
+    padding: 12px;
+  }
+
+  .st-app .st-desk > .st-pro {
+    padding: 0;
+  }
+
+  /* Pro on a phone is one column: the pads under the preview get the full width. */
+  .st-app[data-deck='pro'] .st-desk {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 14px;
+    padding: 14px 12px;
+  }
+
+  .st-app[data-deck='pro'] .st-desk > .st-source {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .st-app[data-deck='pro'] .st-output {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .st-app[data-deck='pro'] .st-output .st-shell {
+    width: min(100%, 38svh, 335px);
+    justify-self: center;
+  }
+
+  .st-app[data-deck='pro'] .st-desk > .st-pro {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .st-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 20px;
+  }
+
+  .st-adjust {
+    font-size: 12px;
+  }
+
+  .st-blurnote,
+  .st-sub,
+  .st-spec {
+    grid-column: 1 / -1;
+  }
+
+  .st-sub {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .st-toggle {
+    flex: none;
+    gap: 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .st-words {
+    min-width: 0;
+    margin: 0;
+    padding: 7px;
+  }
+
+  .st-more__toggle small {
+    display: none;
+  }
+
+  .st-timeline {
+    padding-bottom: 14px;
+  }
+
+  .st-tools {
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .st-length {
+    border: 0;
+    margin-left: auto;
+    padding: 0;
+  }
+
+  .st-protl {
+    font-size: 0;
+    gap: 0;
+    padding: 0 8px;
+  }
+
+  .st-ruler {
+    font-size: 11px;
+  }
+
+  .st-ruler span:nth-child(even):not(:last-child) {
+    display: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .st-app .st-top {
+    padding-inline: 10px;
+  }
+
+  .st-review-btn {
+    padding: 0 9px;
+  }
+}
+
+@media (max-width: 360px) {
+  .st-app .st-top .cd-brand__name {
+    font-size: 15px;
+  }
+
+  .st-file__tag {
+    font-size: 10px;
+    padding-inline: 3px;
+  }
+
+  .st-size {
+    display: none;
+  }
+
+  .st-replace {
+    margin-left: auto;
+  }
+
+  .st-adjust {
+    font-size: 11px;
+  }
+}
+
+/* The narrowest phones: the brand shows its mark and the clock drops the source's full
+   length (the ruler's last mark shows it). Both stay for screen readers. */
+@media (max-width: 340px) {
+  .st-app .st-top .cd-brand__name,
+  .st-full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .st-file__head {
+    min-width: 1.6em;
+  }
+}
+
+/* ---------- The engine's questions and notices, in the Stage look ---------- */
+
+/* A plain dark card over a dimmed page; the safe answer stays first and takes the focus. */
+.qe-confirm {
+  border: 1px solid #ffffff1f;
+  border-radius: 14px;
+  background: #16151c;
+  box-shadow: 0 24px 60px #000a;
+  color: #f4f3f8;
+  letter-spacing: -0.012em;
+  padding: 22px 22px 18px;
+}
+
+.qe-confirm__body {
+  color: #c9c7d3;
+}
+
+.qe-confirm .cd-btn {
+  min-height: 44px;
+  border-radius: 999px;
+  background: #2a2733;
+  padding: 0 18px;
+}
+
+.qe-confirm .cd-btn--line {
+  border-color: #ffffff2e;
+  background: transparent;
+}
+
+.qe-confirm :focus-visible {
+  outline: 3px solid #8adffc;
+  outline-offset: 3px;
+}
+
+.st-app > .cd-support {
+  margin: 10px var(--st-gap) 0;
+}
+
+/* ---------- Motion, transparency, forced colours ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .st-main,
+  .st-toggle input::after,
+  .st-more__toggle .st-ico {
+    transition:
+      background-color var(--rf-motion),
+      transform var(--rf-motion);
+  }
+}
+
+@media (forced-colors: active) {
+
+  .st-toggle input {
+    width: 26px;
+    height: 26px;
+    appearance: auto;
+    padding: 0;
+  }
+
+  .st-toggle input::after {
+    content: none;
+  }
+
+  /* Gradients and white fills drop out in forced colours; draw sliders, handles and the playhead in system colours. */
+  .st-adjust input[type='range'],
+  :is(.st-review, .pe-stage) input[type='range'],
+  .st-trim input[type='range'],
+  .st-needle {
+    forced-color-adjust: none;
+  }
+
+  .st-adjust input[type='range']::-webkit-slider-runnable-track,
+  :is(.st-review, .pe-stage) input[type='range']::-webkit-slider-runnable-track {
+    background: linear-gradient(
+      to right,
+      Highlight var(--st-progress, 50%),
+      GrayText var(--st-progress, 50%)
+    );
+  }
+
+  .st-adjust input[type='range']::-moz-range-track,
+  :is(.st-review, .pe-stage) input[type='range']::-moz-range-track {
+    background: linear-gradient(
+      to right,
+      Highlight var(--st-progress, 50%),
+      GrayText var(--st-progress, 50%)
+    );
+  }
+
+  .st-adjust input[type='range']::-webkit-slider-thumb,
+  :is(.st-review, .pe-stage) input[type='range']::-webkit-slider-thumb,
+  .st-trim input::-webkit-slider-thumb {
+    border: 2px solid Canvas;
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .st-adjust input[type='range']::-moz-range-thumb,
+  :is(.st-review, .pe-stage) input[type='range']::-moz-range-thumb,
+  .st-trim input::-moz-range-thumb {
+    border: 2px solid Canvas;
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .st-adjust input[type='range']:focus-visible,
+  :is(.st-review, .pe-stage) input[type='range']:focus-visible {
+    outline: 3px solid Highlight;
+  }
+
+  .st-trim input:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px Highlight;
+  }
+
+  .st-trim input:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 3px Highlight;
+  }
+
+  .st-needle,
+  .st-needle::before {
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .st-crop,
+  .st-cam {
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .st-crop:focus-visible,
+  .st-cam:focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: -4px;
+  }
+
+  .st-main,
+  .st-quiet,
+  .st-round,
+  .st-play {
+    border: 1px solid ButtonText;
+  }
+}
+
+@media (pointer: coarse), (max-width: 660px) {
+  :is(.st-adjust, .st-review) input[type='range'], .st-center {
+    min-height: 44px;
+  }
+
+  .st-center { margin-block: 0; }
+}
+
+.pe-stage input[type='range'] { height: 44px; }
+
+/* Give a single position slider the full rail. Keep paired tracks level on tablets. */
+.st-controls .st-adjust:first-child:not(:has(~ .st-adjust)) { grid-column: 1 / -1; }
+
+@media (min-width: 541px) and (max-width: 680px) {
+  .st-controls .st-adjust { grid-template-rows: minmax(44px, auto) auto; align-items: center; }
+}
+
+@media (max-width: 540px) {
+  .st-controls { grid-template-columns: minmax(0, 1fr); }
+  .st-controls .st-adjust { font-size: 14px; row-gap: 0; }
+  .st-controls .st-adjust + .st-adjust { margin-top: 6px; }
+}
+
+.st-switcher {
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr 1.15fr;
+  flex: none;
+  gap: 3px;
+  margin-bottom: 16px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--st-field);
+}
+.st-switcher button {
+  padding: 0 4px;
+  white-space: nowrap;
+  min-height: 36px;
+  border-radius: 9px;
+  color: var(--st-mut);
+  font-size: 13px;
+  font-weight: 600;
+}
+.st-switcher button:hover { background: var(--st-raised); color: white; }
+.st-switcher button[aria-pressed='true'] { background: var(--st-action); color: var(--st-v-ink); }
+.st-inspector:has(.st-switcher) .st-sub { border: 0; margin-top: 0; padding-top: 0; }
+.st-inspector:has(.st-switcher) .st-note { margin-block: 10px; }
+@media (min-width: 1024px) {
+  .st-app[data-deck='simple'] .st-desk:has(.st-switcher) .st-srcframe {
+    max-width: calc(max(180px, var(--st-desk) - 200px) * var(--st-input-aspect));
+    margin-inline: auto;
+  }
+}
+
+.st-edits, .st-shapes {display:flex;align-items:center;gap:3px}
+.st-edits {padding-left:12px;border-left:1px solid var(--st-track)}
+.st-shapes {margin:10px 0 8px}
+.st-shapes button,.st-edits button {background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 9px;border-radius:8px;color:var(--st-mut);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.st-shapes button {flex:1;border:1px solid var(--st-track);font-size:13px}
+.st-shapes span {height:13px;border:1.5px solid currentColor;border-radius:2px}
+.st-shapes button[aria-pressed=true] {background:#302743;border-color:var(--st-v);color:#eee7ff}
+.st-edits .st-ico {width:17px;height:17px}
+.st-edits button:hover,.st-shapes button:hover {background:#363441;color:white}
+.st-edits kbd {font:11px monospace;padding:2px 4px;border:1px solid var(--st-track);border-radius:4px}
+.st-splice {position:absolute;pointer-events:none;z-index:2;top:27%;height:48%;border-left:2px solid #d3baff;box-shadow:0 0 0 1px #111}
+@media(max-width:1170px){.st-edits{margin-right:auto}}
+@media(max-width:880px){.st-edits kbd{display:none}.st-tools{gap:6px}.st-edits button{padding:0 6px;min-height:44px}}
+@media(max-width:720px){
+ .st-app[data-deck='simple'] .st-timeline{height:218px}
+ .st-tools{height:auto;display:flex;flex-wrap:wrap;row-gap:0;margin-bottom:6px}
+ .st-edits{order:1;width:100%;padding:0;border:0;justify-content:space-between}
+ .st-edits button{flex:1;padding:0 3px;font-size:12px;gap:3px}
+ .st-length{margin-left:auto}
+}
+@media(forced-colors:active){.st-shapes button[aria-pressed=true]{outline:2px solid Highlight}}

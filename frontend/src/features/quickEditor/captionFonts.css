@@ -1,0 +1,9 @@
+/* The caption fonts, shipped with the editor so it works with no network. captionFonts.ts names them. */
+@import '@fontsource/anton/400.css';
+@import '@fontsource/baloo-2/800.css';
+@import '@fontsource/bangers/400.css';
+@import '@fontsource/montserrat/900.css';
+@import '@fontsource/permanent-marker/400.css';
+
+/* A canvas on a page draws its words with the page's number style. The saved video isn't on a page, so the previews don't take it either. */
+canvas { font-variant-numeric: normal; }

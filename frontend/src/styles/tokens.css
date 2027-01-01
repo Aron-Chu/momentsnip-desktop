@@ -1,0 +1,432 @@
+/**
+ * Make (ReplayForge) tokens: the Clip Deck world.
+ *
+ * DESIGN.md owns these values. Make shares the Clip Deck's Freefield palette
+ * with /editor: a near-black ground, one lime main action per screen, violet
+ * for what is picked or ready, pink for what needs you, the prism violet for
+ * Make's mark only. Components read these semantic tokens only.
+ */
+@import '@fontsource-variable/nunito';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+
+:root {
+  color-scheme: dark;
+
+  /* Grounds, darkest to lightest: page, wells, cards, raised, controls. */
+  --rf-canvas: #09090a;
+  --rf-well: #111113;
+  --rf-surface-1: #151517;
+  --rf-surface-2: #1b1b1e;
+  --rf-surface-3: #232327;
+  --rf-surface-3-hover: #2a2a2f;
+  --rf-frame: #0d0e12;
+
+  /* Hairlines, then the 3:1 outline that fields and switches need. */
+  --rf-border: #26262b;
+  --rf-hair-strong: #3a3a41;
+  --rf-border-firm: #45454d;
+  --rf-border-strong: #6b6b74;
+
+  --rf-text: #f4f4f2;
+  --rf-text-soft: #d6d6dc;
+  --rf-text-muted: #a3a3ab;
+  --rf-text-quiet: #85858e;
+
+  /* One lime per screen: the main action. */
+  --rf-action-primary: #e8ff5a;
+  --rf-action-primary-text: #0b0d00;
+  --rf-action-primary-hover: #cfe83a;
+
+  /* Make's Prism play mark, never a button. */
+  --rf-brand: #7553ff;
+  /* StreamPulse's Peak mark, as StreamPulse draws it. The mark only. */
+  --rf-streampulse-peak: #2dd4bf;
+  --rf-streampulse-tile: #050608;
+  /* Picked, current and ready. */
+  --rf-pick: #b9a2ff;
+  --rf-pick-text: #160f2b;
+  --rf-pick-wash: rgb(185 162 255 / 0.14);
+  /* Needs you. */
+  --rf-needs: #ff5c9d;
+  --rf-needs-text: #2b0716;
+  --rf-needs-wash: rgb(255 92 157 / 0.18);
+
+  --rf-success: #b9a2ff;
+  --rf-success-fill: rgb(185 162 255 / 0.14);
+  /* A caution that blocks nothing: amber, never the Needs-you pink. */
+  --rf-warning: #ffb547;
+  --rf-warning-fill: rgb(255 181 71 / 0.16);
+  --rf-danger: #ff6b5e;
+  --rf-danger-fill: rgb(255 107 94 / 0.14);
+  --rf-focus: #b9a2ff;
+  --rf-selection: #b9a2ff;
+
+  --rf-font-sans: 'Nunito Variable', 'Nunito', ui-sans-serif, system-ui, sans-serif;
+  --rf-font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', monospace;
+
+  --rf-radius-tag: 5px;
+  --rf-radius-print: 16px;
+  --rf-radius-control: 10px;
+  --rf-radius-panel: 16px;
+  --rf-radius-dialog: 22px;
+  --rf-radius-phone: 26px;
+  --rf-radius-pill: 999px;
+  --rf-space-1: 4px;
+  --rf-space-2: 8px;
+  --rf-space-3: 12px;
+  --rf-space-4: 16px;
+  --rf-space-6: 24px;
+  --rf-space-8: 32px;
+  --rf-space-12: 48px;
+  --rf-control-compact: 36px;
+  --rf-control-default: 40px;
+  --rf-control-touch: 44px;
+
+  --rf-topbar-height: 64px;
+  --rf-section-bar-height: 64px;
+  --rf-page-max: 1320px;
+  --rf-gutter: 20px;
+
+  /* One motion scale: things settle in; nothing bounces. Every duration in
+     Make and the Clip Deck is one of these steps; DESIGN.md (Motion) names
+     this block, and scripts/validate-design-contract.py fails any other
+     duration. Entrances and exits both ease out on --rf-ease (never ease-in
+     on UI); an exit runs at about 70% of its entrance. Only transform and opacity
+     move; hover and press change colour on the fast step. */
+  --rf-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Something crossing the screen in place (a switch's knob, a tab's
+     indicator) eases in and out; arrivals and exits never do. */
+  --rf-ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --rf-motion-stagger: 60ms; /* a delay between cards dealt in one after another */
+  /* 100–150ms: press and hover feedback. */
+  --rf-motion-fast: 140ms; /* colour, border and the press nudge */
+  /* 150–250ms: menus, popovers, toasts, a state settling. */
+  --rf-motion: 180ms; /* the base step: a menu or toast arriving, a state settling */
+  --rf-motion-settle: 200ms; /* a switch's track filling */
+  --rf-motion-slow: 220ms; /* a part moving: an indicator, a gap closing */
+  /* 200–320ms: panels, sheets, dialogs and route changes. */
+  --rf-motion-lift: 260ms; /* a meter or link filling, a pad settling */
+  --rf-motion-slide: 280ms; /* a switch's knob crossing */
+  --rf-motion-enter: 320ms; /* a panel, sheet, dialog or frame arriving */
+  /* Exits: about 70% of the entrance they undo. */
+  --rf-motion-exit: 130ms; /* a menu, popover or toast leaving (of 180) */
+  --rf-motion-exit-panel: 220ms; /* a panel, sheet or dialog leaving (of 320) */
+  /* One turn of a working indicator (a lamp or ring while something renders). */
+  --rf-motion-loop: 1000ms;
+  /* The pressed control: 1px down and to 98%. */
+  --rf-press: translateY(1px) scale(0.98);
+  --rf-shadow-print: 0 0 0 1px var(--rf-hair-strong), 0 14px 30px rgb(0 0 0 / 0.45);
+  --rf-shadow-menu: 0 18px 50px rgb(0 0 0 / 0.6);
+}
+
+/* The Reel and Fine tune shells. One world now, so only the ground. */
+.rf-booth {
+  background: var(--rf-canvas);
+  color: var(--rf-text);
+}
+
+/* Canonical primary action: lime, once per screen. The brand violet and the
+   pink and violet status colours never fill it. */
+.rf-action-primary {
+  display: inline-flex;
+  min-width: var(--rf-control-touch);
+  min-height: var(--rf-control-touch);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--rf-radius-control);
+  background: var(--rf-action-primary);
+  color: var(--rf-action-primary-text);
+  padding: 0 18px;
+  font-family: var(--rf-font-sans);
+  font-size: 15px;
+  font-weight: 850;
+  line-height: 20px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.rf-action-primary:hover:not(:disabled) {
+  background: var(--rf-action-primary-hover);
+  color: var(--rf-action-primary-text);
+}
+
+.rf-action-primary:active:not(:disabled) {
+  transform: var(--rf-press);
+}
+
+.rf-action-primary:disabled,
+.rf-action-primary[aria-disabled='true'] {
+  cursor: not-allowed;
+  background: var(--rf-surface-3);
+  color: var(--rf-text-quiet);
+}
+
+.rf-action-primary--block {
+  width: 100%;
+}
+
+/* Secondary action: a grey control, as in the Clip Deck. */
+.rf-action-secondary {
+  display: inline-flex;
+  min-width: var(--rf-control-touch);
+  min-height: var(--rf-control-touch);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--rf-radius-control);
+  background: var(--rf-surface-3);
+  color: var(--rf-text);
+  padding: 0 16px;
+  font-family: var(--rf-font-sans);
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 20px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--rf-motion-fast) var(--rf-ease), transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.rf-action-secondary:hover:not(:disabled) {
+  background: var(--rf-surface-3-hover);
+}
+
+.rf-action-secondary:disabled {
+  cursor: not-allowed;
+  color: var(--rf-text-quiet);
+}
+
+/* Press: buttons, tabs, seg items, chips and tiles nudge 1px down and to 98%
+   on the fast step (DESIGN.md, Motion), the editor's too; its drum pads keep
+   their deeper key press. Each lists transform in its own
+   transition. Wide rows and menu rows step their ground instead, and text
+   links dim. */
+:is(
+    .rf-action-primary,
+    .rf-action-secondary,
+    .rf-action-button,
+    .rf-icon-button,
+    .rf-clip-btn,
+    .rf-account__button,
+    .rf-familybar__mark,
+    .rf-onboarding-launch,
+    .rf-published-row--link,
+    .cd-mode button,
+    .cd-seg button,
+    .qe-menu__item,
+    .clip-studio-btn-ghost,
+    .clip-studio-btn-secondary,
+    .studio-quick-action-btn,
+    .cover-lab-close,
+    .rf-familybar__app,
+    .rf-sections__item,
+    .rf-clip-tabs__item,
+    .rf-scope__option,
+    .rf-framing-choice,
+    .rf-reel-transport__button,
+    .rf-reel-bar__back,
+    .rf-channel-chip__filter,
+    .rf-channel-chip__keep,
+    .rf-upload-pick,
+    .rf-gate__choice,
+    .rf-ft-bar__back,
+    .rf-ft-chip,
+    .rf-ft-template,
+    .rf-ft-segment,
+    .rf-ft-link,
+    .cd-btn,
+    .cd-play,
+    .cd-cart,
+    .cd-tile,
+    .cd-style,
+    .cd-swatch,
+    .cd-word,
+    .qe-tab,
+    .qe-seg__btn,
+    .qe-word,
+    .qe-swatch
+  ):active:not(:disabled):not([aria-disabled='true']) {
+  transform: var(--rf-press);
+}
+
+/* Arrive and leave (DESIGN.md, Motion). A dialog and its scrim settle in on
+   the enter step; closeDialogGently and usePresence (lib/motion.ts) hold
+   data-state="closed" while it leaves on the panel exit. */
+dialog[open] {
+  animation: rf-dialog-in var(--rf-motion-enter) var(--rf-ease);
+}
+
+dialog[open]::backdrop {
+  animation: rf-fade-in var(--rf-motion-enter) var(--rf-ease);
+}
+
+dialog[open][data-state='closed'] {
+  pointer-events: none;
+  animation: rf-dialog-out var(--rf-motion-exit-panel) var(--rf-ease) forwards;
+}
+
+dialog[open][data-state='closed']::backdrop {
+  animation: rf-fade-out var(--rf-motion-exit-panel) var(--rf-ease) forwards;
+}
+
+/* Menus and popovers drop from their trigger on the base step and leave on
+   the short exit. A menu that opens upward sets --rf-pop-from to 4px. */
+.rf-pop {
+  animation: rf-pop-in var(--rf-motion) var(--rf-ease);
+}
+
+.rf-pop[data-state='closed'] {
+  pointer-events: none;
+  animation: rf-pop-out var(--rf-motion-exit) var(--rf-ease) forwards;
+}
+
+/* A sheet slides in from its edge on the enter step. */
+.rf-sheet {
+  animation: rf-sheet-in var(--rf-motion-enter) var(--rf-ease);
+}
+
+.rf-sheet[data-state='closed'] {
+  pointer-events: none;
+  animation: rf-sheet-out var(--rf-motion-exit-panel) var(--rf-ease) forwards;
+}
+
+/* Opened or closed by a key (Space on Peek, Ctrl+Z's note): it appears and
+   goes at once. Press, hover and focus feedback still run. */
+:is(.rf-pop, .rf-sheet)[data-instant='true'] {
+  animation: none;
+}
+
+@keyframes rf-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes rf-dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes rf-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rf-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes rf-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rf-pop-from, -4px)) scale(0.98);
+  }
+}
+
+@keyframes rf-pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--rf-pop-from, -4px)) scale(0.98);
+  }
+}
+
+@keyframes rf-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--rf-sheet-from-x, 16px), var(--rf-sheet-from-y, 0));
+  }
+}
+
+@keyframes rf-sheet-out {
+  to {
+    opacity: 0;
+    transform: translate(var(--rf-sheet-from-x, 16px), var(--rf-sheet-from-y, 0));
+  }
+}
+
+/* Phones: the page gutter narrows with the page padding, so full-bleed rows
+   (Clips status tabs) never push past the viewport. */
+@media (max-width: 720px) {
+  :root {
+    --rf-gutter: 16px;
+  }
+}
+
+/* Reduced motion: no entrances, lifts or spins anywhere in Make. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  ::backdrop {
+    animation: none !important;
+  }
+
+  :is(
+      .rf-action-primary,
+      .rf-action-secondary,
+      .rf-action-button,
+      .rf-icon-button,
+      .rf-clip-btn,
+      .rf-account__button,
+      .rf-familybar__mark,
+      .rf-onboarding-launch,
+      .rf-published-row--link,
+      .cd-mode button,
+      .cd-seg button,
+      .qe-menu__item,
+      .clip-studio-btn-ghost,
+      .clip-studio-btn-secondary,
+      .studio-quick-action-btn,
+      .cover-lab-close,
+      .rf-familybar__app,
+      .rf-sections__item,
+      .rf-clip-tabs__item,
+      .rf-scope__option,
+      .rf-framing-choice,
+      .rf-reel-transport__button,
+      .rf-reel-bar__back,
+      .rf-channel-chip__filter,
+      .rf-channel-chip__keep,
+      .rf-upload-pick,
+      .rf-gate__choice,
+      .rf-ft-bar__back,
+      .rf-ft-chip,
+      .rf-ft-template,
+      .rf-ft-segment,
+      .rf-ft-link,
+      .cd-btn,
+      .cd-play,
+      .cd-cart,
+      .cd-tile,
+      .cd-style,
+      .cd-swatch,
+      .cd-word,
+      .qe-tab,
+      .qe-seg__btn,
+      .qe-word,
+      .qe-swatch
+    ):active:not(:disabled):not([aria-disabled='true']) {
+    transform: none;
+  }
+
+  a.rf-print:active .rf-print__frame {
+    transform: none;
+  }
+}

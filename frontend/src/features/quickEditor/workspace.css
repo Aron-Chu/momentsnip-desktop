@@ -1,0 +1,281 @@
+/* View settings belong to this session, never to a saved edit. */
+.st-app .tu-workspace {
+  display:flex;
+  align-items:center;
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  border:1px solid var(--st-edge);
+  background:var(--st-panel);
+  border-radius:13px;
+  padding:3px;
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+  color:var(--st-mut);
+}
+.tu-workspace button, .tu-scale {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:7px;
+  white-space:nowrap;
+}
+.st-app .tu-workspace button {
+  border-radius:9px;
+  height:34px;
+  padding:0 10px;
+  font-size:inherit;
+  color:var(--st-mut);
+}
+.st-app .tu-workspace button[aria-expanded=true] { color:var(--st-action); background:var(--st-raised) }
+.st-app .tu-workspace button:enabled:hover { background:var(--st-edge); color:var(--st-action) }
+.st-app .tu-workspace button:disabled { opacity:.7 }
+.tu-scale { margin-inline:10px 5px }
+.st-top .tu-scale .st-project-output {
+  display:block;
+  position:static;
+  transform:none;
+  height:auto;
+  padding:0 8px 0 2px;
+  font-size:13px;
+  border:none;
+  border-right:1px solid var(--st-edge);
+  box-shadow:none;
+  border-radius:0;
+  background:none;
+}
+.st-app .tu-scale input { width:86px; height:32px; accent-color:var(--st-v); cursor:ew-resize }
+.st-app .tu-scale button { width:44px; padding:0; color:var(--st-action); font-weight:600 }
+.st-app[data-inspector-hidden] .st-desk > :is(.st-inspector,.st-pro) { display:none }
+.st-app .st-desk > .st-card {
+  border-color:var(--st-edge);
+  border-radius:16px;
+  box-shadow:0 4px 16px #0002;
+}
+.st-app .st-desk .st-shell {
+  border-radius:16px;
+  background:var(--st-edge);
+  box-shadow:0 6px 24px #0003;
+  padding:2px;
+}
+.st-app .st-desk .st-portrait { border-radius:14px }
+.st-app .st-desk .st-source .st-size { font-variant-numeric:tabular-nums; color:var(--st-mut) }
+.st-app .st-inspector .st-remix { background:var(--st-raised); color:var(--st-action); border-color:var(--st-edge) }
+.st-app .st-inspector .st-remix:hover { background:var(--st-edge) }
+.st-app .st-inspector .st-switcher button[aria-pressed=true] { background:var(--st-raised); color:var(--st-action) }
+.st-app[data-deck] .st-output > .st-shell { max-width:calc(100% * var(--tu-scale)); justify-self:center; width:100% }
+@media(min-width:961px) {
+  .st-app .st-desk > :is(.st-inspector,.st-pro) { grid-column:3; grid-row:1 }
+  .st-app .st-desk > .st-source { grid-column:1; grid-row:1 }
+  .st-app[data-deck=simple] .st-desk {
+    --tu-source:minmax(252px,1fr);
+    --tu-edit:minmax(280px,1fr);
+    grid-template-columns:var(--tu-source) minmax(0,clamp(220px,calc((100dvh - var(--st-foot) - var(--st-head) - 22px) * var(--tu-ratio)),46vw)) var(--tu-edit);
+  }
+  .st-app[data-deck=simple] .st-desk .st-output {
+    width:min(100%,calc((100cqh - 6px) * var(--tu-ratio) + 4px));
+    justify-self:center;
+  }
+  .st-app[data-deck=simple] .st-desk .st-output:has(.st-flag) {
+    width:min(100%,max(152px,calc((100cqh - 100px) * var(--tu-ratio))));
+  }
+  .st-app[data-deck] .st-desk > .st-inspector { justify-self:start }
+  .st-app[data-deck][data-source-hidden] .st-desk { grid-template-columns:0 minmax(0,1fr) minmax(275px, min(32vw, 355px)) }
+  .st-app[data-deck][data-inspector-hidden] .st-desk { grid-template-columns:minmax(252px,min(30vw,348px)) minmax(0,1fr) 0 }
+  .st-app[data-deck][data-source-hidden][data-inspector-hidden] .st-desk { grid-template-columns:0 minmax(0,1fr) 0 }
+  .st-app[data-deck=pro] .st-desk .st-output { justify-self:center; width:100% }
+  .st-app[data-deck=pro] .st-output > .st-shell { max-width:calc(var(--st-out-w) * var(--tu-scale)) }
+}
+@media(min-width:1280px) {
+  .st-app[data-deck=pro] .st-desk .st-output { justify-content:center }
+}
+@media(max-width:1250px) {
+  .tu-panel-toggle span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+  .st-app .st-project-title { max-width:22vw }
+}
+@media(max-width:960px),(max-height:499px) {
+  .st-app[data-has-source=true][data-deck] { --st-head:110px }
+  .st-app[data-has-source=true] .st-top[data-editing] { grid-template-rows:54px 54px; row-gap:0 }
+  .st-app .tu-workspace { position:static; transform:none; grid-row:2; grid-column:1/-1; justify-self:center }
+  .st-app .tu-workspace button, .st-app .tu-scale input { height:44px; min-width:44px }
+  .st-app .st-project-title { max-width:100% }
+  .st-top .tu-scale .st-project-output { display:block }
+}
+@media(min-width:681px) and (max-width:960px) {
+  .st-app[data-source-hidden][data-inspector-hidden] .st-desk .st-output { grid-column:1/-1; justify-self:center; width:min(100%,calc(68svh * var(--tu-ratio))) }
+}
+@media(max-width:680px) {
+  .st-app[data-deck=simple] .st-desk .st-output {
+    width:min(calc(100% - 24px),max(132px,calc((100svh - 370px) * var(--tu-ratio))));
+  }
+  .st-app[data-deck=pro] .st-desk .st-output .st-shell { max-width:calc(min(100%,38svh,335px) * var(--tu-scale)) }
+}
+@media(max-width:375px) {
+  .st-app .tu-scale input { width:64px }
+  .tu-scale { gap:2px; margin-inline:4px }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .tu-workspace button { transition:background-color var(--rf-motion-fast) ease, color var(--rf-motion-fast) ease }
+}
+.st-app .st-source .st-replace { margin-inline-start:auto }
+.tu-source-meta {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin-top:12px;
+  color:var(--st-mut);
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+}
+.tu-source-meta bdi { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.tu-source-meta span { margin-inline-start:auto; white-space:nowrap }
+@media (min-width:961px) {
+  .st-app[data-has-source=true][data-deck=simple] { --st-foot:clamp(164px,19vh,206px) }
+  .st-app[data-has-source=true] .st-source .st-srcframe {
+    max-width:min(100%,calc(max(120px,100cqh - 135px) * var(--st-input-aspect)));
+    margin-inline:auto;
+  }
+  .st-app[data-has-source=true] .st-timeline { padding-bottom:12px }
+}
+@media(min-width:961px) and (max-width:1250px) {
+  .st-app .st-top[data-editing] .st-file { max-width:calc(50vw - 260px) }
+}
+@media(max-width:680px) {
+  .st-app[data-deck=simple] .st-desk .st-source .st-srcframe {
+    max-width:min(100%,calc(40svh * var(--st-input-aspect)));
+    margin-inline:auto;
+  }
+}
+.tu-transfer { width:min(86vw,340px); color:var(--st-action) }
+.tu-transfer progress { width:100%; height:6px; accent-color:var(--st-v) }
+@media(prefers-reduced-motion:no-preference) {
+  .tu-transfer { animation:rf-editor-panel-in var(--rf-motion) ease-out }
+  .tu-transfer progress::-webkit-progress-value { transition:width var(--rf-motion-fast) ease-out }
+}
+
+/* Phone layout repeats the output details next to the trim controls. */
+@media(max-width:600px) {
+  .st-top .tu-scale .st-project-output, .tu-panel-toggle svg { display:none }
+  .st-app .tu-workspace .tu-panel-toggle span { position:static; clip-path:none; width:auto; height:auto }
+  .st-app .tu-workspace button { padding-inline:7px }
+}
+
+.st-app .cd-wall__card { gap:5px; border-color:var(--st-edge); background:var(--st-raised); color:var(--st-action); font:inherit; font-size:13px; font-weight:600; line-height:1.25; padding:8px 4px }
+.st-app .cd-wall__card:hover:enabled { border-color:var(--st-track) }
+.st-app .cd-wall__card[aria-pressed=true] { background:#302743; border-color:var(--st-v); box-shadow:none; color:#eee7ff }
+.st-app .cd-wall__card:disabled { opacity:.6; cursor:default }
+.st-app .cd-wall__shot { height:clamp(60px,9.4vh,96px); background:var(--st-field) }
+.cd-wall__card small { color:var(--st-mut); font-size:12px; font-weight:450; line-height:1.25; text-wrap:balance }
+.cd-wall__card[aria-pressed=true] small { color:#d8cdf2 }
+@media(forced-colors:active) { .cd-wall__card[aria-pressed=true] { outline:2px solid Highlight } }
+
+.st-layout-actions { display:flex; align-items:center; justify-content:space-between; gap:6px 12px; margin-block:12px }
+.st-layout-actions .st-note { margin:0 }
+.st-layout-actions[data-ask] { padding:8px 8px 8px 12px; border:1px solid var(--st-v); border-radius:12px }
+.st-layout-actions[data-ask] .st-note { color:var(--st-action) }
+.st-layout-actions[data-ask] button { flex:none; border-color:var(--st-v) }
+.st-layout-actions button {
+  min-height:36px; padding:4px 8px; color:var(--st-action); background:var(--st-raised);
+  border:1px solid var(--st-edge); border-radius:8px; font-size:13px; font-weight:600;
+}
+.st-layout-actions button:hover:enabled { border-color:var(--st-v) }
+.st-layout-actions button:disabled { color:var(--st-mut); cursor:default }
+.st-app .st-inspector, .st-inspector__body { scrollbar-color:var(--st-mut) var(--st-panel); scrollbar-width:thin }
+/* The tab row stays where it is; the tab's own content scrolls under it. The inset keeps focus rings whole. */
+@media(min-width:961px) {
+  .st-app[data-deck=simple] .st-desk > .st-inspector:has(.st-switcher) { align-self:stretch; overflow:hidden }
+  .st-inspector:has(.st-switcher) .st-inspector__body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; margin-inline:-8px; padding:4px 8px }
+}
+.st-switcher + .st-inspector__body {
+  background:linear-gradient(var(--st-panel) 50%,transparent) top / 100% 36px local no-repeat,
+    linear-gradient(transparent,var(--st-panel) 55%) bottom / 100% 36px local no-repeat,
+    linear-gradient(#0006,transparent) top / 100% 15px scroll no-repeat,
+    linear-gradient(transparent,#0006) bottom / 100% 15px scroll no-repeat var(--st-panel);
+}
+.st-length-label { font-weight:400; color:var(--st-mut) }
+.st-timeline .st-full[data-unchanged=true] { display:none }
+.st-timeline .st-length { white-space:nowrap; font-variant-numeric:tabular-nums }
+.st-app .tu-workspace button[aria-expanded=true] { box-shadow:inset 0 -2px var(--st-v) }
+@media(min-width:1040px) and (max-width:1250px) {
+ .tu-panel-toggle span { position:static; clip-path:none; width:auto; height:auto }
+ .st-top .tu-scale .st-project-output { display:none }
+}
+@media(max-width:1080px) {
+ .st-timeline .st-length-label { display:none }
+ .st-timeline .st-length { margin-left:auto; padding-left:8px }
+}
+@media(max-width:680px) {
+ .st-timeline .st-full { display:none }
+ .st-timeline .st-length::before { content:'/ '; color:var(--st-mut) }
+ .st-timeline .st-length { margin-left:0; padding:0; border:none }
+ .st-timeline .st-protl { margin-left:auto }
+ .st-layout-actions button { min-height:44px }
+}
+
+.st-film-note { position:absolute; right:14px; top:50%; transform:translateY(-50%); pointer-events:none }
+.st-film:not([data-frames=ready]) + .st-film-note::after {
+  padding:3px 8px; background:var(--st-panel); color:var(--st-action); font-size:12px; border-radius:5px;
+}
+.st-film[data-frames=loading] + .st-film-note::after { content:'Loading frames…' }
+.st-film[data-frames=incomplete] + .st-film-note::after { content:'Some frames unavailable' }
+/* Keep native scrolling and reserve contrast for the active pane. */
+@media (forced-colors:none) {
+  .st-app :is(.st-inspector, .st-source, .st-timeline, .st-protl),
+  .st-app :is(.st-inspector, .st-source, .st-timeline, .st-protl) *,
+  .st-app, .st-app *, .st-review *, .tpl-dialog * {
+    scrollbar-width:thin;
+    scrollbar-color:var(--st-track,#686874) var(--st-panel,#17161f);
+  }
+  .st-app :is(.st-inspector, .st-source, .st-timeline, .st-protl):is(:hover,:focus-within),
+  .st-app *:hover, .st-app *:focus-visible, .st-review *:hover, .tpl-dialog *:hover {
+    scrollbar-color:var(--st-mut,#b2b1be) var(--st-panel,#17161f);
+  }
+}
+@media(min-width:380px) and (max-width:960px) {
+  .st-app .st-top[data-editing] .st-tool-dock .st-prompt-tool { display:inline-flex }
+  .st-app .st-remix-actions .st-describe:not(.st-remix) { display:none }
+}
+
+/* A tab holds one job, so its parts are rows with a line between them, not cards in a card. */
+.st-switcher + .st-inspector__body .cd-loadout { gap:0 }
+.st-switcher + .st-inspector__body .cd-card { border:0; border-radius:0; background:none; padding:0 }
+.st-switcher + .st-inspector__body :is(.cd-card + .cd-card, .st-controls:has(.st-sub) + .st-more__body, .cd-loadout + *, .cd-loadout ~ * + *) {
+  margin-top:16px; padding-top:16px; border-top:1px solid var(--st-edge);
+}
+.st-switcher + .st-inspector__body .st-more__body { gap:0 }
+.st-switcher + .st-inspector__body .st-controls:empty + .st-more__body { margin-top:0 }
+@media(max-width:680px) {
+  .st-switcher + .st-inspector__body .st-sub { display:grid; gap:12px }
+  .st-switcher + .st-inspector__body .st-sub .st-toggle { font-size:14px }
+  .st-switcher + .st-inspector__body .st-sub .st-words { width:100%; min-height:44px; font-size:16px; padding-inline:12px }
+  /* Panels and preview size are for a desk. A phone shows one column, so the row only
+     returns if a wider window left a panel hidden. */
+  .st-app:not([data-source-hidden], [data-inspector-hidden]) .tu-workspace { display:none }
+  .st-app[data-has-source=true][data-deck]:not([data-source-hidden], [data-inspector-hidden]) { --st-head:54px }
+  .st-app[data-has-source=true]:not([data-source-hidden], [data-inspector-hidden]) .st-top[data-editing] { grid-template-rows:54px }
+}
+/* On a phone the picture stays in view while the panel under it scrolls. */
+@media(max-width:680px) and (min-height:640px) {
+  .st-app[data-deck=simple][data-mode=preview] { --tu-pic:min(39svh,360px) }
+  .st-app[data-deck=simple][data-mode=preview] .st-desk .st-output {
+    position:sticky; top:var(--st-head); z-index:5; width:100%; margin:0; padding-block:8px;
+    background:#0b0b0e; box-shadow:0 8px 12px -8px #000;
+  }
+  .st-app[data-deck=simple][data-mode=preview] .st-output > .st-shell { width:min(100% - 24px,calc(var(--tu-pic) * var(--tu-ratio))) }
+  .st-app[data-deck=simple][data-mode=preview] .st-output > .st-flag { margin-inline:12px }
+  html:has(.st-app[data-deck=simple][data-mode=preview]) { scroll-padding-top:calc(min(39svh,360px) + 82px) }
+}
+@media(max-width:960px) { html:has(.st-app[data-has-source=true]) { scroll-padding-top:122px } }
+@media(max-width:680px) { html:has(.st-app[data-mode=crop]) { scroll-padding-top:66px } }
+
+/* A finger gets 44 px on everything the job needs. */
+@media (pointer:coarse),(max-width:680px) {
+  .st-app .st-inspector :is(.st-switcher,.st-shapes) button,
+  .st-app .st-layout-actions button,
+  .st-app .st-quiet, .qe-seg__btn, .qe-zoom, .tu-utility, .tu-sheet button, .tpl-title select,
+  .tpl-dialog :is(.tpl-tabs,.tpl-row,.tpl-find) button { min-height:44px; min-width:44px }
+  .qe-seg, .qe-seg[data-size='sm'] { height:auto }
+  .tpl-find input, .tpl-title input, .tpl-title input[type=range] { min-height:44px }
+  .tpl-dialog .tpl-tabs { gap:0 }
+  .tpl-dialog .tpl-tabs button { padding-inline:6px }
+}

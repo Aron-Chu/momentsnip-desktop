@@ -1,0 +1,68 @@
+/* Reserve space for transport, all six rows and the horizontal scrollbar.
+   Short windows can still scroll the entire tray, including its labels. */
+@media (min-width: 961px) {
+  .st-app[data-deck='pro'] {
+    --st-lane-h: min(46dvh, 340px);
+  }
+
+  .st-app[data-deck='pro'] :is(.cd-lanes, .st-rail) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--st-track) transparent;
+    scroll-padding-block: 8px;
+  }
+}
+
+/* Laptop layout keeps the preview still while the effects list scrolls. */
+@media (min-width: 961px) and (width < 1280px) {
+  .st-app[data-deck='pro'] .st-desk {
+    --st-rail-w: 224px;
+    --st-out-w: clamp(124px, 17vw, 212px);
+    grid-template-columns: minmax(0, 1fr) calc(var(--st-out-w) + 12px + var(--st-rail-w)) minmax(280px, 1fr);
+    gap: 16px;
+    padding-inline: 16px;
+  }
+
+  .st-app[data-deck='pro'] .st-desk .st-output {
+    height: 100%;
+    grid-template-columns: var(--st-out-w) var(--st-rail-w);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0 12px;
+    overflow: visible;
+  }
+
+  .st-app[data-deck='pro'] .st-desk .st-output > .st-shell {
+    grid-row: 1;
+    align-self: center;
+    width: min(100%, max(88px, calc((100cqh - 12px) * 0.5625)));
+  }
+
+  .st-app[data-deck='pro'] .st-rail {
+    grid-column: 2;
+    grid-row: 1;
+    max-height: 100%;
+    align-self: center;
+    padding: 6px;
+    overflow-y: auto;
+  }
+
+  .st-app[data-deck='pro'] .st-rail .cd-pad {
+    grid-column: auto;
+    min-height: 64px;
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .st-app[data-deck='pro'] .st-rail .cd-pads {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .st-app[data-deck='pro'] .st-rail .cd-pad:nth-child(4) {
+    grid-column: auto;
+  }
+}
+
+@media (min-width: 961px) and (max-width: 1279px) and (max-height: 780px) {
+  .st-app[data-deck='pro'] {
+    --st-lane-h: min(48dvh, 340px);
+  }
+}

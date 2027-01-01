@@ -1,0 +1,189 @@
+/* The project and controls float on one continuous, stationary work surface. */
+.st-app[data-has-source=true] {
+  --st-head: 60px;
+  --st-paper: radial-gradient(circle, color-mix(in srgb, var(--st-mut) 16%, transparent) .8px, transparent 1px) 0 0 / 20px 20px var(--st-field);
+}
+.st-app[data-has-source=true] .st-desk {
+  background: var(--st-paper);
+  background-position: 0 calc(-1 * var(--st-head));
+}
+.st-app .st-top[data-editing] {
+  display: grid;
+  grid-template: minmax(0,1fr) / auto minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px;
+  background: var(--st-paper);
+  border: 0;
+  overflow: visible;
+}
+.st-top[data-editing] .cd-brand .cd-brand__name,
+.st-top[data-editing] .tu-projects-link span,
+.st-top[data-editing] .st-review-tail { display:none }
+.st-top[data-editing] .st-ico { width:19px; height:19px; flex:none }
+.st-app .st-top[data-editing] .st-file,
+.st-top .st-project-output,
+.st-tool-dock {
+  display:flex;
+  align-items:center;
+  width:fit-content;
+  max-width:100%;
+  min-width:0;
+  gap:0;
+  border:1px solid var(--st-edge);
+  background:var(--st-panel);
+  border-radius:12px;
+  box-shadow:0 3px 10px #0002;
+}
+.st-app .st-top[data-editing] .st-file { padding:0 13px 0 0; min-height:40px }
+.st-app .st-top[data-editing] .st-file .tu-projects-link {
+  display:grid;
+  place-items:center;
+  width:42px;
+  min-height:38px;
+  padding:0;
+  color:var(--st-mut);
+}
+.st-project-title { display:flex; align-items:center; gap:8px; min-width:0; max-width:25vw }
+.st-project-title:first-child { padding-inline-start:12px }
+.st-project-title > .st-ico, .st-file__ext { color:var(--st-mut) }
+.st-top .st-project-output {
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+  padding:0 17px;
+  height:38px;
+  color:var(--st-mut);
+  white-space:pre;
+  font-size:14px;
+  font-weight:550;
+  font-variant-numeric:tabular-nums;
+}
+.st-top[data-editing] .st-top__actions, .st-history { display:flex; align-items:center; gap:2px }
+.st-top[data-editing] .st-top__actions { gap:10px }
+.st-app .st-top[data-editing] :is(.st-icon-btn,.tu-utility) {
+  display:grid;
+  place-items:center;
+  width:40px;
+  height:40px;
+  min-height:40px;
+  padding:0;
+  color:var(--st-action);
+  border-radius:9px;
+}
+.st-app .st-top[data-editing] .st-icon-btn:disabled { color:var(--st-mut); opacity:.58 }
+.st-top[data-editing] .st-main.st-review-btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:11px;
+  min-height:38px;
+  height:38px;
+  padding:0 16px;
+  margin:0;
+  border:0;
+  border-radius:9px;
+  font-size:14px;
+  font-weight:610;
+}
+.st-top[data-editing] .st-review-btn .st-ico { width:14px; height:14px }
+.st-top[data-editing] :is(a,button):focus-visible { outline:2px solid var(--st-focus); outline-offset:1px }
+.st-top[data-editing] :is(.tu-projects-link,.st-icon-btn):hover:not(:disabled) { background:var(--st-raised); color:var(--st-action) }
+
+@media(min-width:961px) and (min-height:500px) {
+  .st-tool-dock {
+    position:absolute;
+    left:14px;
+    top:calc(100% + 18px);
+    flex-direction:column;
+    padding:4px;
+    gap:3px;
+    border-radius:15px;
+  }
+
+  .st-app[data-has-source=true][data-deck] .st-desk {
+    padding-inline-start:max(102px,5vw);
+    padding-inline-end:clamp(18px,2vw,40px);
+    column-gap:clamp(16px,2vw,36px);
+  }
+  .st-app .st-remix-actions .st-describe:not(.st-remix) { display:none }
+  .st-app .st-top[data-editing] .st-tool-dock .st-icon-btn { display:grid; justify-items:center; gap:3px; width:66px; height:52px; padding:0 }
+  .st-dock-label { font-size:12px; font-weight:500; line-height:1.2 }
+  /* The timeline rises into place: that never makes the page scroll. */
+  .st-app[data-has-source=true] { overflow-y:clip }
+  /* The dock floats over the desk's left edge; a problem line starts beside it. */
+  .st-app[data-has-source=true] > .cd-support { margin-inline-start:102px }
+}
+html[data-keys-off] .st-app kbd { display:none }
+@media(max-width:960px),(max-height:499px) {
+  .st-dock-label { display:none }
+  .st-top .st-project-output, .st-app .st-top[data-editing] .st-prompt-tool { display:none }
+  .st-app .st-top[data-editing] .st-tool-dock .st-icon-btn { width:44px; height:44px }
+  .st-top[data-editing] .st-main.st-review-btn { min-height:44px }
+  .st-project-title { max-width:100% }
+}
+@media(max-width:680px) {
+  .st-app .st-top[data-editing] { gap:6px; padding-inline:8px }
+  .st-top[data-editing] .st-top__actions { gap:6px }
+  .st-app .st-top[data-editing] .tu-utility { display:none }
+  .st-app .st-top[data-editing] .st-file .tu-projects-link { min-height:44px; width:44px }
+  .st-top[data-editing] .st-main.st-review-btn { padding:0 10px; font-size:13px }
+  .st-file__tag { display:none }
+  .st-app[data-has-source=true][data-deck=simple] { background:var(--st-paper) }
+}
+@media(max-width:540px) {
+  .st-app .st-top[data-editing] .st-file:has(.tu-projects-link) { padding:0 }
+  .st-file:has(.tu-projects-link) .st-project-title,.st-project-title > .st-ico { display:none }
+}
+@media(max-width:380px) {
+  .st-top[data-editing] .st-review-btn .st-ico { display:none }
+  .st-app .st-top[data-editing] { gap:3px; padding-inline:4px }
+  .st-app .st-top[data-editing] .cd-brand__home { width:32px }
+}
+@media(forced-colors:active) {
+  .st-top[data-editing] button { border:1px solid ButtonText }
+}
+
+.st-history span { display:none }
+.st-checking { margin:0 }
+.st-checking:not(:empty) {
+  position:fixed; z-index:15; top:calc(var(--st-head) + 4px); left:50%; transform:translateX(-50%);
+  padding:10px 16px; background:var(--st-panel); color:var(--st-action); border:1px solid var(--st-edge);
+  border-radius:12px; font-size:14px;
+}
+.st-app :is(.st-timeline,.st-desk,.st-drawer)[inert], .st-app .st-desk[inert] .st-inspector { opacity:.55 }
+/* Most clips are read at once; only a longer check is worth showing. */
+.st-checking:not(:empty), .st-app :is(.st-timeline,.st-desk,.st-drawer)[inert], .st-app .st-desk[inert] .st-inspector { animation:st-hold var(--rf-motion-fast) var(--rf-motion-lift) backwards }
+@keyframes st-hold { from { opacity:1 } }
+.st-checking:not(:empty) { animation-name:st-dialog-in }
+.st-recover { display:flex; align-items:center; gap:10px; min-height:44px; margin-top:12px; cursor:pointer }
+.st-recover input { width:18px; height:18px; accent-color:var(--st-v) }
+.st-applied {
+  display:flex; align-items:center; gap:12px; padding:0 6px 0 14px;
+  max-width:calc(100vw - 24px); position:fixed; z-index:15;
+  top:calc(var(--st-head) + 4px); left:50%; transform:translateX(-50%);
+  background:var(--st-panel); color:var(--st-action); border:1px solid var(--st-edge);
+  border-radius:12px; box-shadow:0 4px 16px #0003; font-size:14px;
+}
+.st-applied span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.st-applied button { flex:none; font-weight:600; min-height:44px; padding-inline:10px; text-decoration:underline }
+.st-applied button:focus-visible { outline:2px solid var(--st-focus) }
+@media(min-width:1300px) and (min-height:500px) {
+  .st-app .st-top[data-editing] .st-history .st-icon-btn {
+    display:flex; align-items:center; gap:6px; width:auto; padding-inline:9px; font-size:13px;
+  }
+  .st-history span { display:inline }
+}
+@media(max-width:960px) {
+  .st-app .st-top[data-editing] .st-history .st-icon-btn { width:44px; height:44px }
+  .st-applied { width:max-content }
+  .st-applied span {
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+    white-space:normal; line-height:1.35; padding-block:3px;
+  }
+}
+@media(max-width:680px) {
+  .st-app[data-has-source=true] .st-top[data-editing] { position:sticky; top:0; z-index:16; background-color:var(--st-field) }
+}
+/* Too narrow for any of the name: the file type shows, and the whole name is its label. */
+@media(max-width:350px) { .st-file__head { display:none } }

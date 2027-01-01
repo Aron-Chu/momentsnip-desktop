@@ -1,0 +1,52 @@
+/*
+ * The engine's questions (qe-confirm-*) and notices (qe-notice-*): plain, on the
+ * editor's own tokens, for the editor's look to restyle. Notices reuse
+ * .qe-error and .cd-support.
+ */
+
+.qe-confirm {
+  max-width: min(440px, calc(100vw - 32px));
+  border: 1px solid var(--qe-hair-strong, #3a3a41);
+  border-radius: var(--qe-r-card, 16px);
+  background: var(--qe-panel, #151517);
+  color: var(--qe-text, #f4f4f2);
+  padding: 20px;
+}
+
+.qe-confirm::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+.qe-confirm__title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.qe-confirm__body {
+  margin: 0 0 16px;
+  color: var(--qe-ink-soft, #d6d6dc);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.qe-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.qe-notice-font {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Nothing went wrong here, so it isn't in the colour of a fault. */
+.qe-error.qe-notice-newer {
+  border-color: var(--qe-hair-strong, #3a3a41);
+  background: var(--qe-panel, #151517);
+  color: var(--qe-ink-soft, #d6d6dc);
+}

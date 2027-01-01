@@ -1,0 +1,96 @@
+/* Motion gives editor layout and overlays a quick sense of continuity while
+   keeping preview pixels, media clocks, and drag affordances steady. */
+@keyframes rf-editor-panel-in {
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes rf-editor-menu-in {
+  from { opacity: 0; transform: translate3d(0, -3px, 0) scale(.99); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes rf-editor-dialog-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(.995); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .st-desk > .st-source,
+  .st-desk > .st-inspector,
+  .st-timeline,
+  .st-entry__pair,
+  .tu-start.tu-library > * {
+    animation: rf-editor-panel-in var(--rf-motion-enter) var(--rf-ease, cubic-bezier(.16, 1, .3, 1)) both;
+  }
+  .st-desk > .st-inspector { animation-delay: var(--rf-motion-stagger); }
+  .st-timeline { animation-delay: var(--rf-motion-stagger); }
+
+  /* Keep native menu/dialog semantics. Native selects are unchanged. */
+  .qe-menu:not([data-state='closed']),
+  .tpl-choices,
+  .pe-dialog[open],
+  dialog[open].tu-sheet {
+    animation: rf-editor-menu-in var(--rf-motion-fast) var(--rf-ease, cubic-bezier(.16, 1, .3, 1)) both;
+    transform-origin: top center;
+  }
+  .pe-dialog[open] {
+    animation-name: rf-editor-dialog-in;
+    animation-duration: var(--rf-motion-enter);
+  }
+
+  /* Expanded inspector content and controls appear as a single deliberate step. */
+  .st-more__body,
+  .st-controls {
+    animation: rf-editor-panel-in var(--rf-motion-fast) var(--rf-ease, cubic-bezier(.16, 1, .3, 1)) both;
+  }
+  .tu-failure,
+  .qe-error,
+  .st-notice {
+    animation: rf-editor-panel-in var(--rf-motion-fast) var(--rf-ease, cubic-bezier(.16, 1, .3, 1)) both;
+  }
+
+  .st-inspector .st-switcher button,
+  .st-timeline button,
+  .qe-clip,
+  .qe-segment-chip,
+  .tpl-list .rm-recipe {
+    transition: background-color var(--rf-motion-fast) var(--rf-ease, ease),
+      border-color var(--rf-motion-fast) var(--rf-ease, ease),
+      color var(--rf-motion-fast) var(--rf-ease, ease),
+      box-shadow var(--rf-motion-fast) var(--rf-ease, ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-desk > .st-source,
+  .st-desk > .st-inspector,
+  .st-timeline,
+  .st-entry__pair,
+  .tu-start.tu-library > *,
+  .qe-menu:not([data-state='closed']),
+  .tpl-choices,
+  .pe-dialog[open],
+  dialog[open].tu-sheet,
+  .st-more__body,
+  .st-controls,
+  .tu-failure,
+  .qe-error,
+  .st-notice {
+    animation: none;
+  }
+  .st-inspector .st-switcher button,
+  .st-timeline button,
+  .qe-clip,
+  .qe-segment-chip,
+  .tpl-list .rm-recipe {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tu-start:not(.tu-library) p[role='status'] {
+    animation: rf-editor-panel-in var(--rf-motion-enter) var(--rf-ease, cubic-bezier(.16, 1, .3, 1)) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tu-start:not(.tu-library) p[role='status'] { animation: none; }
+}

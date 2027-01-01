@@ -1,0 +1,202 @@
+/*
+ * The four looks and five colors a person can pick in Settings. Every color the Studio uses has a
+ * name here; the rest of the CSS only uses the names. prefs.test.ts reads this file and checks that
+ * words stay readable in every pairing, including Glass at its clearest over a white clip.
+ */
+[data-su-accent='violet'] { --a-dark: #b599ff; --a-day: #5b3bd4; }
+[data-su-accent='coral'] { --a-dark: #ff9a80; --a-day: #b03a1c; }
+[data-su-accent='teal'] { --a-dark: #6fe0c4; --a-day: #0b6b59; }
+[data-su-accent='sky'] { --a-dark: #8cc8ff; --a-day: #1560a6; }
+[data-su-accent='sun'] { --a-dark: #ffd65c; --a-day: #765400; }
+
+/* Studio, and what the others start from. */
+[data-su-look] {
+  --su-bg: #0b0b0d; --su-p: #151518; --su-r: #202024; --su-c: #2a2a30; --su-c2: #3a3a43; --su-l: #2f2f36; --su-ring: #7a7785;
+  --su-well: #101013; --su-bar: #4a4a54; --su-firm: #6d6d7a; --su-gap: rgb(11 11 13 / .78);
+  --su-t: #f5f4f7; --su-s: #c3c0ca; --su-d: #a09da9; --su-on-t: #111014;
+  --su-main: #fff; --su-main-h: #ddd3ff; --su-main-ink: #111014;
+  --su-v: var(--a-dark); --su-vt: var(--su-v); --su-v-ink: #17102b; --su-mark: #b599ff;
+  /* The panel's color with nothing showing through, to mix the picked color into. */
+  --su-solid: #151518;
+  --su-wash: color-mix(in srgb, var(--su-v) 22%, var(--su-solid)); --su-pick: color-mix(in srgb, var(--su-v) 32%, var(--su-solid));
+  --su-fx: #ff9075; --su-fx-h: #ffab96; --su-fx-ink: #2a0d05; --su-snd: #6fc7b4; --su-snd-h: #95dccd; --su-snd-ink: #06231d;
+  --su-cap: #b599ff; --su-cap-h: #cbb7ff; --su-cap-ink: #17102b; --su-stk: #d8d4e2; --su-stk-h: #fff; --su-stk-ink: #111014;
+  --su-ok: #8fe0bd; --su-warn: #ffcf70; --su-bad: #ff9d8c; --su-alert: #3b1f1d; --su-alert-ink: #ffc9c0;
+  /* Sheets on a phone, boxes over the room, and headings that stay put while a list moves under them. */
+  --su-sheet: var(--su-r); --su-pop: var(--su-r); --su-stick: var(--su-p); --su-floor: var(--su-bg);
+  --su-rad: 14px; --su-sheen: 0 0 #0000; --su-scheme: dark;
+}
+
+[data-su-look='glass'] {
+  --su-bg: #050507; --su-p: rgb(14 13 20 / calc(100% - var(--su-see, 30%))); --su-r: rgb(255 255 255 / .09); --su-c: rgb(255 255 255 / .17); --su-c2: rgb(255 255 255 / .25);
+  --su-l: rgb(255 255 255 / .17); --su-ring: rgb(255 255 255 / .55); --su-well: rgb(0 0 0 / .28); --su-bar: rgb(255 255 255 / .34); --su-firm: rgb(255 255 255 / .4);
+  --su-s: #dedbe5; --su-d: #d0ccd9; --su-vt: color-mix(in srgb, var(--su-v) 50%, #fff); --su-solid: #1c1b25;
+  --su-ok: #b5f0d5; --su-warn: #ffe0a1; --su-bad: #ffc6bb;
+  --su-sheet: var(--su-p); --su-pop: rgb(24 24 27 / .94); --su-stick: rgb(18 18 20 / .86); --su-floor: var(--su-stick);
+  --su-rad: 20px; --su-sheen: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 0 0 1px rgb(255 255 255 / .09);
+}
+
+[data-su-look='bold'] {
+  --su-bg: var(--su-v); --su-p: #0a0a0a; --su-r: #1f1f1f; --su-c: #333; --su-c2: #454545; --su-l: #333; --su-ring: #8d8d8d; --su-well: #171717;
+  --su-t: #fff; --su-s: #d2d2d2; --su-d: #adadad; --su-solid: #0a0a0a;
+  --su-main: var(--su-v); --su-main-h: color-mix(in srgb, var(--su-v) 70%, #fff); --su-main-ink: #17102b; --su-mark: #0c0a12;
+  --su-floor: var(--su-p); --su-rad: 10px;
+}
+
+[data-su-look='daylight'] {
+  --su-bg: #efedf3; --su-p: #fff; --su-r: #f3f1f6; --su-c: #e2dfe9; --su-c2: #d3cfdd; --su-l: #dad7e2; --su-ring: #76727f;
+  --su-well: #eceaf1; --su-bar: #b9b4c5; --su-firm: #8a8694; --su-gap: rgb(255 255 255 / .86);
+  --su-t: #16141b; --su-s: #55515f; --su-d: #5f5b69; --su-on-t: #fff;
+  --su-main: #16141b; --su-main-h: #38333f; --su-main-ink: #fff;
+  --su-v: var(--a-day); --su-v-ink: #fff; --su-mark: #5b3bd4; --su-solid: #fff;
+  --su-wash: color-mix(in srgb, var(--su-v) 13%, #fff); --su-pick: color-mix(in srgb, var(--su-v) 18%, #fff);
+  --su-fx: #b8432a; --su-fx-h: #9c3620; --su-fx-ink: #fff; --su-snd: #0f7a68; --su-snd-h: #0b6354; --su-snd-ink: #fff;
+  --su-cap: #6a45d6; --su-cap-h: #5836bb; --su-cap-ink: #fff; --su-stk: #5a5667; --su-stk-h: #46424f; --su-stk-ink: #fff;
+  --su-ok: #17684a; --su-warn: #7a5200; --su-bad: #a8321f; --su-alert: #fbe3df; --su-alert-ink: #8c2415;
+  --su-sheet: var(--su-p); --su-pop: #fff; --su-sheen: 0 0 0 1px #d9d6e0; --su-scheme: light;
+}
+
+:root[data-su-look] { background: var(--su-bg); color-scheme: var(--su-scheme); body { background: none; } }
+
+/* The clip behind the glass. It is dimmed first, so the brightest clip can't wash the words out. */
+.su .glow { position: absolute; z-index: -1; inset: -8%; width: 116%; height: 116%; filter: blur(38px) saturate(1.5) brightness(.42); pointer-events: none; }
+
+/* Glass and Bold have a ground worth keeping words off, so everything sits on a panel. */
+:root:is([data-su-look='glass'], [data-su-look='bold']) .su {
+  main { padding: 0 8px 8px; }
+  .f-lib, .rail, .stage, .lk-list, .tk-view, .tk-side, .ck-phone, .ck-side, .po-pic, .po-form, .po-when, .lk-main { background: var(--su-p); border-radius: var(--su-rad); box-shadow: var(--su-sheen); }
+  .f-lib { border-radius: 22px 22px 0 0; }
+  .ed { padding: 0; }
+  .rail { padding: 5px; }
+  .stage { padding: 8px 8px 6px; }
+  .tk-one, .chk, .post, .looks { padding: 0; }
+  .looks { gap: 8px; }
+  .lk-list { padding: 14px 16px 16px; }
+  .pair > *, .lk-pic { background: var(--su-r); }
+  .side > button:hover, .files button:hover:enabled { background: var(--su-r); }
+  .rail button:hover { background: var(--su-r); }
+  .side [aria-pressed='true'], .rail [aria-pressed='true'] { background: var(--su-c); }
+}
+:root[data-su-look='glass'] .su {
+  .panel, .right, .tl, .tabs-m { box-shadow: var(--su-sheen); }
+  .lib-top, .lk-top, .shut, .lk-bar { backdrop-filter: blur(18px); }
+  .lk-top { border-radius: 0 0 14px 14px; }
+  .toast { background: rgb(245 244 247 / .94); backdrop-filter: blur(20px) saturate(1.6); }
+  .notes > p, .notes > div { background: rgb(32 31 42 / .92); }
+  .notes > [role='alert'] { background: var(--su-alert); }
+  /* The bar has no panel, so its words are the brightest ones and its buttons bring their own. */
+  > .top { --su-s: var(--su-t); --su-d: var(--su-t); }
+  .places button:hover, .find { background: var(--su-p); }
+  .find:hover, .places [aria-current] { background: linear-gradient(var(--su-c), var(--su-c)) var(--su-p); }
+  .tabs-m { border-radius: 20px 20px 0 0; }
+  /* What scrolls under these two has to be gone, not dimmed. */
+  .tk-one, .chk { --su-stuck: #1a1a1d; }
+  .tk-wave i { background: rgb(0 0 0 / .75); }
+  .set::backdrop { background: #0b0b0d4d; }
+  .set { backdrop-filter: blur(30px) saturate(1.5); box-shadow: var(--su-sheen), 0 30px 70px -10px #000; }
+  &, & ~ .su-dialogs { option { background: #1c1b25; } }
+}
+:root[data-su-look='glass'] .su-dialogs { dialog { backdrop-filter: blur(30px) saturate(1.5); } .pe-actions { backdrop-filter: blur(18px); } }
+:root[data-su-look='glass'] .su-dialogs .pal { box-shadow: var(--su-sheen), 0 30px 70px -10px #000; }
+
+:root[data-su-look='bold'] .su {
+  h1 { font-stretch: 122%; font-weight: 800; }
+  @container app (max-width: 720px) { .front:not([data-named]) h1 { font-size: clamp(32px, 11cqw, 52px); } }
+  > .top {
+    --su-t: #0c0a12; --su-s: #2a2436; --su-main: #0c0a12; --su-main-h: #2c2638; --su-main-ink: #fff;
+    color: var(--su-t);
+    :focus-visible { outline-color: #0c0a12; }
+    .places button:hover:not([aria-current]), .su-ib:hover:enabled { background: #0c0a121f; }
+    .places [aria-current] { background: #0c0a12; color: #fff; svg { color: var(--su-v); } }
+    .find { background: #0c0a1224; color: var(--su-t); &:hover { background: #0c0a123d; } }
+    .find kbd { background: #0c0a12; color: #fff; }
+    b { font-stretch: 125%; font-weight: 820; }
+  }
+}
+:root[data-su-look='daylight'] .su {
+  .panel, .right, .tl, .find, .tk-side, .ck-side, .po-form, .po-when, .lk-main { box-shadow: var(--su-sheen); }
+  .side > button:hover, .rail button:hover:not([aria-pressed='true']), .places button:hover:not([aria-current]) { background: #e4e1ea; }
+  .rail [aria-pressed='true'], .places [aria-current] { background: var(--su-p); box-shadow: var(--su-sheen); }
+  .ask-box { background: var(--su-p); box-shadow: 0 0 0 1px var(--su-ring); }
+  .toast { box-shadow: 0 10px 26px -8px #16141b80; }
+  .set-dots i { background: var(--a-day); }
+  .tabs-m { box-shadow: var(--su-sheen); }
+}
+
+@container app (max-width: 720px) {
+  :root:is([data-su-look='glass'], [data-su-look='bold']) .su {
+    main { padding: 0 6px 6px; }
+    /* On a phone each of these is one page, so it gets one panel. */
+    .tk-one, .chk, .post, .looks { background: var(--su-p); border-radius: var(--su-rad); box-shadow: var(--su-sheen); }
+    .tk-side, .ck-phone, .ck-side, .po-form, .po-when, .lk-main, .lk-list { background: none; box-shadow: none; }
+    .tk-view { border-radius: 0; box-shadow: none; background: none; }
+    @media (min-height: 640px) { .tk-view { background: var(--su-stuck, var(--su-p)); } }
+    .lk-list { padding: 0; }
+    .stage { padding: 6px; }
+    .looks { padding: 12px 12px 0; }
+    .lk-bar { margin-inline: -12px; }
+    .chk { padding: 14px 14px 0; }
+    .post { padding: 14px 14px 20px; }
+    .tk-one { padding: 14px 14px 0; }
+    .tk-end, .ck-exp { margin-inline: -14px; padding-inline: 14px; }
+    .tk-view { margin-inline: -14px; padding-inline: 14px; }
+  }
+  :root[data-su-look='bold'] .su > .top .find { background: none; color: var(--su-t); }
+  :root[data-su-look='glass'] .su { .find { background: none; } .shut { background: var(--su-stick); border-radius: 20px 20px 0 0; } .lk-top { border-radius: 14px; } }
+  :root[data-su-look='daylight'] .su {
+    .find { background: none; box-shadow: none; }
+    .tk-side, .ck-side, .po-form, .po-when, .lk-main { box-shadow: none; }
+    .tabs-m [aria-current] { background: var(--su-c); box-shadow: none; }
+  }
+}
+
+/*
+ * Over footage every look wears the same light words on the same shade. What is picked keeps its color,
+ * and Bold keeps its main button. The rest of the page goes back to its own look below the footage.
+ */
+:root[data-su-look] .su:has(> main > .place:not([hidden]) .front-bg) {
+  > main { padding: 0; }
+  > .top, .front, .tk-pick {
+    --su-t: #fff; --su-s: #f0eef4; --su-d: #e4e1ea; --su-v: var(--a-dark); --su-vt: #fff; --su-mark: #b599ff;
+    --su-c: rgb(255 255 255 / .18); --su-c2: rgb(255 255 255 / .28); --su-p: rgb(255 255 255 / .12); --su-main: #fff; --su-main-h: #ddd3ff; --su-main-ink: #111014;
+    color: var(--su-t);
+    :focus-visible { outline-color: #fff; }
+  }
+  > .top { .places button:hover:not([aria-current]), .find { background: var(--su-p); border-color: transparent; box-shadow: none; } .find:hover { background: var(--su-c); } .places [aria-current] { background: var(--su-c); box-shadow: none; } }
+}
+:root[data-su-look='bold'] .su:has(> main > .place:not([hidden]) .front-bg) :is(.front, .tk-pick) { --su-main: var(--a-dark); --su-main-h: color-mix(in srgb, var(--a-dark) 70%, #fff); --su-main-ink: #17102b; }
+:root[data-su-look='glass'] .su .f-lib { backdrop-filter: blur(38px) saturate(1.5) brightness(.42); }
+
+/* Glass headings are clear until something moves under them. */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-su-look='glass']:not([data-motion='less']) .su :is(.shut, .lk-top) { background: none; animation: su-stuck linear both; animation-timeline: scroll(); animation-range: 0 20px; }
+    @container app (min-width: 721px) {
+      :root[data-su-look='glass']:not([data-motion='less']) .su .lib-top { background: none; animation: su-stuck linear both; animation-timeline: scroll(); animation-range: 0 20px; }
+    }
+  }
+}
+@keyframes su-stuck { to { background: var(--su-stick); } }
+
+/* Tight, for a laptop. A phone keeps its finger-sized rows. */
+@container app (min-width: 721px) {
+  :root[data-su-spacing='tight'] .su {
+    .top { height: 46px; }
+    .places button, .find { height: 34px; }
+    .top .pri { height: 34px; }
+    .panel, .right { padding: 12px; }
+    .panel { gap: 10px; }
+    .lib-top { top: -12px; margin: -12px -12px 0; padding: 12px 12px 8px; }
+    .panel .qe-section { padding: 11px 0; &:first-child { padding-top: 0; } }
+    .fix { min-height: 40px; padding-block: 5px; }
+    .rail button { padding: 6px 0 5px; }
+    .su-tlbar { height: 42px; }
+    .side > button:not(.fix) { height: 34px; }
+    .cards { grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 14px 12px; }
+    .lkgrid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px 10px; }
+    .ck-list li { padding-block: 9px; }
+    .set-row { min-height: 50px; }
+  }
+}
+
+:root[data-motion='less'] :is(.su, .su-dialogs) { *, *::before, *::after { animation: none !important; transition: none !important; } }

@@ -1,0 +1,7 @@
+{
+  "name": "com.momentsnip.preview",
+  "description": "Review a selected time range in Momentsnip Desktop",
+  "path": "momentsnip-desktop.exe",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://gdheemiodmabimgedlhealelcdlhdhih/"]
+}

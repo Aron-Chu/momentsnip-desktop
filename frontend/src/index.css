@@ -1,0 +1,212 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--rf-canvas);
+    color-scheme: dark;
+    scrollbar-color: var(--rf-border-strong) transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    background: var(--rf-canvas);
+    color: var(--rf-text);
+    font-family: var(--rf-font-sans);
+    font-size: 15px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    caret-color: var(--rf-pick);
+  }
+
+  .rf-booth {
+    scrollbar-color: var(--rf-border-strong) transparent;
+    caret-color: var(--rf-pick);
+  }
+
+  ::selection {
+    background: var(--rf-selection);
+    color: var(--rf-pick-text);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  a {
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1.5px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  code,
+  kbd,
+  samp {
+    font-family: var(--rf-font-mono);
+    font-size: 0.92em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--rf-focus);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--rf-border-strong);
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .rf-app-loading {
+    display: grid;
+    min-height: 100vh;
+    place-items: center;
+    background: var(--rf-canvas);
+    color: var(--rf-text-muted);
+    font-size: 15px;
+  }
+
+  /* /editor before its code arrives: the Clip Deck's bar and drop card, as
+     static blocks (no shimmer), sized like the real ones so nothing jumps. */
+  .rf-deck-skeleton {
+    display: flex;
+    min-height: 100dvh;
+    flex-direction: column;
+    background: var(--rf-canvas);
+  }
+
+  .rf-deck-skeleton__block {
+    display: block;
+    border-radius: var(--rf-radius-tag);
+    background: var(--rf-surface-3);
+  }
+
+  .rf-deck-skeleton__bar {
+    display: flex;
+    min-height: var(--rf-topbar-height);
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--rf-border);
+    padding: 0 20px;
+  }
+
+  .rf-deck-skeleton__mark {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--rf-radius-control);
+  }
+
+  .rf-deck-skeleton__brand {
+    width: 190px;
+    height: 14px;
+  }
+
+  .rf-deck-skeleton__note {
+    width: 118px;
+    height: 12px;
+    margin-left: auto;
+  }
+
+  .rf-deck-skeleton__empty {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    padding: 40px 16px;
+  }
+
+  .rf-deck-skeleton__drop {
+    display: grid;
+    width: min(640px, 100%);
+    justify-items: center;
+    gap: 14px;
+    border: 1.5px dashed var(--rf-border-firm);
+    border-radius: var(--rf-radius-dialog);
+    background: var(--rf-well);
+    padding: 48px 40px 40px;
+  }
+
+  .rf-deck-skeleton__phone {
+    width: 60px;
+    aspect-ratio: 9 / 16;
+    border-radius: 12px;
+  }
+
+  .rf-deck-skeleton__title {
+    width: min(420px, 80%);
+    height: 26px;
+    margin: 6px 0 4px;
+  }
+
+  .rf-deck-skeleton__copy {
+    width: min(390px, 72%);
+    height: 12px;
+  }
+
+  .rf-deck-skeleton__copy--short {
+    width: min(260px, 48%);
+  }
+
+  .rf-deck-skeleton__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin: 10px 0 34px;
+  }
+
+  .rf-deck-skeleton__button {
+    width: 170px;
+    height: 48px;
+    border-radius: var(--rf-radius-control);
+  }
+
+  @media (max-width: 560px) {
+    .rf-deck-skeleton__drop {
+      padding: 36px 18px 28px;
+    }
+
+    .rf-deck-skeleton__actions {
+      width: 100%;
+    }
+
+    .rf-deck-skeleton__button {
+      flex: 1 1 100%;
+    }
+  }
+}

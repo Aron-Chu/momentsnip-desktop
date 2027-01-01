@@ -1,0 +1,4288 @@
+/*
+ * Tiltup's editor (/editor): neutral ink surfaces (ground, well, panel, raised,
+ * control) in Archivo at its normal width. One main action per screen is flat
+ * violet with the 35.5 degree cut on its right edge: Make clip, Choose a clip
+ * before there is one, Download MP4 when it is made. Violet also marks what is
+ * picked, the waveform and the playhead. Rust marks only what will be cut
+ * away. Motion settles on --rf-ease and stops for reduced motion. The Pro
+ * drawer keeps the full timeline and inspector (the qe- classes) on the same
+ * tokens. Nothing here leaks past .qe-shell and the done card.
+ */
+
+.qe-shell,
+.cd-done {
+  --qe-ground: #09090a;
+  --qe-well: #111113;
+  --qe-panel: #151517;
+  --qe-tray: var(--qe-panel);
+  --qe-inspector: var(--qe-panel);
+  --qe-raised: #1b1b1e;
+  --qe-control: #232327;
+  --qe-control-hover: #2a2a2f;
+  --qe-control-press: #1b1b1e;
+  --qe-field: #0f0f11;
+  --qe-hair: #26262b;
+  --qe-hair-strong: #3a3a41;
+  --qe-hair-firm: #45454d;
+  --qe-lift: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --qe-text: #f4f4f2;
+  --qe-ink-soft: #d6d6dc;
+  --qe-muted: #a3a3ab;
+  --qe-quiet: #85858e;
+  --qe-white: #f4f4f2;
+  --qe-white-ink: #09090a;
+  --qe-danger: #ff8a7a;
+  --qe-violet: #b599ff;
+  --qe-violet-ink: #151617;
+  --qe-violet-wash: rgb(181 153 255 / 0.14);
+  /* The one main action per screen: flat violet, ink text, the 35.5 degree cut. */
+  --qe-main: var(--qe-violet);
+  --qe-main-hover: #c6b1ff;
+  --qe-main-ink: #151617;
+  --qe-slope: 0.713;
+  /* Rust, only for what will be cut away: quiet gaps and a crop's cut-away area.
+     Never a button, a to-do or a status. 4.6:1 on the bare panel; solid strokes
+     on the wash below keep about 4.3:1. A see-through rust would not reach 3:1. */
+  --qe-rust: #c8643c;
+  --qe-rust-wash: rgb(200 100 60 / 0.08);
+  /* The mark: playhead, snap ticks, crop corners and the word being said. */
+  --qe-mark: var(--qe-violet);
+  --qe-mark-glow: rgb(181 153 255 / 0.45);
+  /* Glass, on the top bar and the Pro drawer's bar only, over a faint still of
+     the clip (at most 0.45 of its light). Measured over a plain white clip,
+     --qe-muted keeps 4.75:1 on the top bar and 4.68:1 on the drawer's bar;
+     --qe-quiet would not, so the bars' quiet words take --qe-muted. */
+  --qe-glass: rgb(9 9 10 / 0.56);
+  --qe-glass-panel: rgb(21 21 23 / 0.62);
+  --qe-glass-blur: blur(18px) saturate(1.3);
+  --qe-radius: 10px;
+  --qe-r-tag: 5px;
+  --qe-r-card: 16px;
+  --qe-r-hero: 22px;
+  --qe-r-phone: 16px;
+  --qe-r-pill: 999px;
+  /* The clip leads: about 304 x 540 in a 1440 x 900 window, so Play and the whole
+     beat strip sit on the first screen with it; up to 590 high in taller ones. */
+  --qe-phone-h: clamp(320px, calc(100dvh - 360px), 590px);
+  --qe-font: var(--rf-font-sans);
+
+  color: var(--qe-text);
+  font-family: var(--qe-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.qe-shell {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  background: var(--qe-ground);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+/* No glass: the Stage look keeps every bar and panel solid, with nothing
+   blurred over the moving video (stage.css). */
+
+.qe-shell *,
+.cd-done * {
+  scrollbar-color: var(--qe-hair-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.qe-shell ::selection,
+.cd-done ::selection {
+  background: var(--qe-violet);
+  color: var(--qe-violet-ink);
+}
+
+.qe-shell :focus-visible,
+.cd-done :focus-visible {
+  outline: 2px solid var(--qe-violet);
+  outline-offset: 2px;
+}
+
+.qe-shell button,
+.qe-shell input,
+.qe-shell select,
+.cd-done button {
+  font-family: inherit;
+}
+
+/* ---------- Pro internals: buttons ---------- */
+
+.qe-btn {
+  display: inline-flex;
+  min-width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--qe-hair-strong);
+  border-radius: var(--qe-radius);
+  background: var(--qe-control);
+  box-shadow: var(--qe-lift);
+  color: var(--qe-text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0 12px;
+  white-space: nowrap;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    border-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+/* Hover lightens; nothing lifts (DESIGN No Lift Rule). Press nudges. */
+.qe-btn:hover:not(:disabled) {
+  background: var(--qe-control-hover);
+}
+
+.qe-btn:active:not(:disabled) {
+  background: var(--qe-control-press);
+  box-shadow: none;
+  transform: var(--rf-press);
+}
+
+.qe-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.qe-btn[aria-pressed='true'] {
+  border-color: var(--qe-violet);
+  background: var(--qe-violet-wash);
+  color: var(--qe-text);
+}
+
+.qe-btn--quiet {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--qe-muted);
+}
+
+.qe-btn--quiet:hover:not(:disabled) {
+  background: var(--qe-control);
+  color: var(--qe-text);
+}
+
+.qe-btn--icon {
+  width: 32px;
+  padding: 0;
+}
+
+/* Wide enough for "Pause", so the transport does not shift as it toggles. */
+.qe-btn--play {
+  min-width: 88px;
+  height: 36px;
+  border-radius: 999px;
+}
+
+/* ---------- Menu ---------- */
+
+.qe-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  width: 290px;
+  gap: 2px;
+  border: 1px solid var(--qe-hair-strong);
+  border-radius: 10px;
+  background: var(--qe-control);
+  box-shadow:
+    var(--qe-lift),
+    0 12px 32px rgba(0, 0, 0, 0.5);
+  padding: 4px;
+  transform-origin: top right;
+  animation: rf-pop-in var(--rf-motion) var(--rf-ease);
+}
+
+/* It leaves on the short exit, the way it dropped in (DESIGN.md, Motion). */
+.qe-menu[data-state='closed'] {
+  pointer-events: none;
+  animation: rf-pop-out var(--rf-motion-exit) var(--rf-ease) forwards;
+}
+
+.qe-menu__item {
+  display: grid;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--qe-radius);
+  background: transparent;
+  color: var(--qe-text);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 8px 10px;
+  text-align: left;
+  transition: background-color var(--rf-motion-fast) var(--rf-ease), transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-menu__item:hover:not(:disabled) {
+  background: var(--qe-control-hover);
+}
+
+.qe-menu__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.qe-menu__sub {
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 450;
+}
+
+/* ---------- Segmented control with a sliding indicator ---------- */
+
+.qe-seg {
+  position: relative;
+  display: grid;
+  height: 34px;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border: 1px solid var(--qe-hair);
+  border-radius: 8px;
+  background: var(--qe-well);
+  isolation: isolate;
+  padding: 2px;
+}
+
+.qe-seg::before {
+  position: absolute;
+  z-index: -1;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--qe-seg-count));
+  border-radius: var(--qe-radius);
+  background: var(--qe-control-hover);
+  box-shadow:
+    var(--qe-lift),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+  content: '';
+  transform: translateX(calc(var(--qe-seg-index) * 100%));
+  transition: transform var(--rf-motion-slow) var(--rf-ease-move);
+}
+
+.qe-seg[data-empty='true']::before {
+  display: none;
+}
+
+.qe-seg[data-size='sm'] {
+  height: 32px;
+}
+
+.qe-seg[data-size='sm'] .qe-seg__btn {
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.qe-seg__btn {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 0;
+  border-radius: var(--qe-radius);
+  background: transparent;
+  color: var(--qe-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 10px;
+  white-space: nowrap;
+  transition: color var(--rf-motion-fast) var(--rf-ease), transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-seg__btn:hover:not(:disabled),
+.qe-seg__btn[aria-pressed='true'] {
+  color: var(--qe-text);
+}
+
+.qe-seg__btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* ---------- Form parts ---------- */
+
+.qe-field {
+  display: grid;
+  gap: 4px;
+}
+
+.qe-field__label {
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.qe-field__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qe-select,
+.qe-input {
+  height: 32px;
+  min-width: 0;
+  border: 1px solid var(--qe-hair-strong);
+  border-radius: var(--qe-radius);
+  background-color: var(--qe-field);
+  caret-color: var(--qe-white);
+  color: var(--qe-text);
+  font-size: 13px;
+  font-weight: 500;
+  transition: border-color var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-input {
+  flex: 1;
+  padding: 0 10px;
+}
+
+.qe-input::placeholder {
+  color: var(--qe-quiet);
+}
+
+.qe-input--time {
+  width: 76px;
+  flex: none;
+}
+
+.qe-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3a3ab' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+  padding: 0 28px 0 10px;
+}
+
+.qe-select--full {
+  width: 100%;
+}
+
+.qe-select:hover:not(:disabled),
+.qe-input:hover:not(:disabled),
+.qe-input:focus {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.qe-select:disabled,
+.qe-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.qe-inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.qe-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.qe-row--wrap {
+  flex-wrap: wrap;
+}
+
+.qe-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.qe-note {
+  margin: 8px 0 0;
+  color: var(--qe-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.qe-note--inline {
+  margin: 0;
+}
+
+.qe-error {
+  margin: 0;
+  border: 1px solid color-mix(in srgb, var(--qe-danger) 40%, transparent);
+  border-radius: var(--qe-radius);
+  background: color-mix(in srgb, var(--qe-danger) 10%, transparent);
+  color: var(--qe-danger);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 10px;
+}
+
+/* Fader: label left, reading right, the range under them. */
+.qe-fader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  margin-top: 12px;
+}
+
+.qe-fader[data-disabled='true'] {
+  opacity: 0.45;
+}
+
+.qe-fader__label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.qe-fader__value {
+  color: var(--qe-text);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.qe-fader__input {
+  grid-column: 1 / -1;
+  min-height: 34px;
+}
+
+.qe-fader__input,
+.qe-zoom {
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.qe-fader__input::-webkit-slider-runnable-track,
+.qe-zoom::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 4px;
+  background: #686874 url('./track-fill.svg') left center / var(--qe-fill, 0%) 100% no-repeat;
+}
+
+.qe-fader__input::-moz-range-track,
+.qe-zoom::-moz-range-track {
+  height: 4px;
+  border-radius: 4px;
+  background: #686874 url('./track-fill.svg') left center / var(--qe-fill, 0%) 100% no-repeat;
+}
+
+.qe-fader__input::-moz-range-progress,
+.qe-zoom::-moz-range-progress {
+  height: 4px;
+  background: var(--qe-text);
+}
+
+.qe-fader__input::-webkit-slider-thumb,
+.qe-zoom::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qe-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-fader__input::-moz-range-thumb,
+.qe-zoom::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qe-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.qe-fader__input:active::-webkit-slider-thumb,
+.qe-zoom:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+@media (pointer: coarse), (max-width: 660px) {
+  .qe-fader__input { min-height: 44px; }
+}
+
+@media (forced-colors: active) {
+  .qe-fader__input, .qe-zoom { appearance: auto; }
+}
+
+.qe-toggle {
+  display: grid;
+  align-items: start;
+  margin-top: 12px;
+  cursor: pointer;
+  gap: 10px;
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+
+.qe-toggle[data-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.qe-toggle__input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  appearance: none;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  border-radius: 4px;
+  background: var(--qe-field) center / 12px 12px no-repeat;
+  cursor: inherit;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    border-color var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-toggle__input:checked {
+  border-color: var(--qe-violet);
+  background-color: var(--qe-violet);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%2309090a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.qe-toggle__text {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.qe-toggle__hint {
+  color: var(--qe-muted);
+  font-size: 13px;
+  font-weight: 450;
+}
+
+/* Crop marks: four corners in the mark colour. */
+.qe-marks {
+  position: absolute;
+  inset: 10px;
+  pointer-events: none;
+}
+
+.qe-marks > span {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 0 solid var(--qe-mark);
+}
+
+.qe-marks > span:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-width: 2px 0 0 2px;
+}
+
+.qe-marks > span:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-width: 2px 2px 0 0;
+}
+
+.qe-marks > span:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 2px 2px;
+}
+
+.qe-marks > span:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-width: 0 2px 2px 0;
+}
+
+.qe-preview-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- Crop boxes on the source frame ---------- */
+
+.qe-crop {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+}
+
+.qe-crop-wrap {
+  position: relative;
+  line-height: 0;
+  touch-action: none;
+}
+
+.qe-crop-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #000000;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.55),
+    0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.qe-crop-box {
+  position: absolute;
+  border: 1.5px solid rgba(245, 247, 250, 0.7);
+  background: rgba(245, 247, 250, 0.04);
+  cursor: move;
+  touch-action: none;
+  transition:
+    border-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-crop-box:hover {
+  border-color: var(--qe-white);
+}
+
+.qe-crop-box[data-selected='true'] {
+  z-index: 2;
+  border-color: var(--qe-mark);
+  box-shadow: 0 0 0 1px var(--qe-mark-glow);
+}
+
+.qe-crop-box .qe-marks {
+  inset: -7px;
+}
+
+.qe-crop-box .qe-marks > span {
+  width: 12px;
+  height: 12px;
+}
+
+/* What the crop leaves out of the frame, tinted rust. */
+.qe-crop-cut {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.qe-crop-cut__fill {
+  fill: var(--qe-rust);
+  fill-opacity: 0.34;
+}
+
+/* Rule of thirds inside the selected box. */
+.qe-crop-thirds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.qe-crop-thirds::before,
+.qe-crop-thirds::after {
+  position: absolute;
+  border: 0 solid rgba(245, 247, 250, 0.32);
+  content: '';
+}
+
+.qe-crop-thirds::before {
+  top: 0;
+  bottom: 0;
+  left: 33.333%;
+  right: 33.333%;
+  border-width: 0 1px;
+}
+
+.qe-crop-thirds::after {
+  top: 33.333%;
+  bottom: 33.333%;
+  left: 0;
+  right: 0;
+  border-width: 1px 0;
+}
+
+.qe-crop-tag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  border-radius: 3px;
+  background: rgba(5, 6, 8, 0.72);
+  color: var(--qe-white);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 0 6px;
+}
+
+.qe-crop-handle {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #000000;
+  border-radius: 4px;
+  background: var(--qe-white);
+  cursor: nwse-resize;
+  padding: 0;
+  touch-action: none;
+}
+
+/* The grip stays small to see, but a finger gets 44px to press. */
+.qe-crop-handle::after {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 44px;
+  height: 44px;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.qe-crop-guide {
+  position: absolute;
+  z-index: 3;
+  background: var(--qe-mark);
+  pointer-events: none;
+}
+
+.qe-crop-guide[data-axis='x'] {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+}
+
+.qe-crop-guide[data-axis='y'] {
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+}
+
+.qe-crop-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.qe-crop-readout__role {
+  color: var(--qe-text);
+  font-weight: 650;
+}
+
+.qe-crop-readout__src {
+  color: var(--qe-quiet);
+}
+
+/* ---------- Timeline tray ---------- */
+
+.qe-timeline {
+  min-width: 0;
+  border-top: 1px solid var(--qe-hair);
+  background: var(--qe-tray);
+  box-shadow: var(--qe-lift);
+  padding: 0 16px 12px;
+}
+
+.qe-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 0;
+}
+
+.qe-transport__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.qe-transport__view {
+  margin-left: auto;
+}
+
+.qe-transport__view .qe-zoom {
+  width: 96px;
+}
+
+.qe-timecode {
+  margin: 0 6px;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.qe-timecode__total {
+  color: var(--qe-muted);
+  font-weight: 500;
+}
+
+.qe-lanes {
+  display: grid;
+  border: 1px solid var(--qe-hair);
+  border-radius: 8px;
+  background: var(--qe-well);
+  grid-template-columns: 84px minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.qe-lanes__heads {
+  display: grid;
+  border-right: 1px solid var(--qe-hair);
+  background: var(--qe-tray);
+  grid-template-rows: 24px 44px 30px 30px 30px 53px;
+}
+
+.qe-lanes__head {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--qe-hair);
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 550;
+  padding: 0 10px;
+}
+
+.qe-lanes__head--ruler {
+  border-top: 0;
+}
+
+.qe-lanes__scroll {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.qe-lanes__content {
+  position: relative;
+  min-width: 100%;
+}
+
+.qe-ruler {
+  position: relative;
+  height: 24px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.qe-ruler__tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--qe-hair-strong);
+  color: var(--qe-quiet);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 24px;
+  padding-left: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.qe-lane {
+  position: relative;
+  height: 30px;
+  border-top: 1px solid var(--qe-hair);
+}
+
+.qe-lane[data-lane='video'] {
+  height: 44px;
+}
+
+.qe-lane[data-lane='audio'] {
+  height: 53px;
+}
+
+/* Video clips: frames on the sheet. */
+.qe-clip {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: var(--qe-radius);
+  background: #232327;
+  box-shadow: var(--qe-lift);
+  transition:
+    box-shadow var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion) var(--rf-ease),
+    background-color var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-clip:hover {
+  background: #2a2a2f;
+}
+
+.qe-clip[data-selected='true'] {
+  background: var(--qe-violet-wash);
+  box-shadow:
+    var(--qe-lift),
+    inset 0 0 0 1.5px var(--qe-violet);
+}
+
+.qe-clip[data-hook='true'] {
+  outline: 1.5px dashed var(--qe-text);
+  outline-offset: -1.5px;
+}
+
+.qe-clip[data-dragging='true'] {
+  z-index: 4;
+  box-shadow:
+    var(--qe-lift),
+    inset 0 0 0 1.5px var(--qe-text),
+    0 8px 20px rgba(0, 0, 0, 0.5);
+  transform: translateY(-2px);
+}
+
+.qe-segment-chip {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--qe-text);
+  cursor: grab;
+  padding: 0 10px;
+  text-align: left;
+  touch-action: none;
+}
+
+.qe-clip[data-dragging='true'] .qe-segment-chip {
+  cursor: grabbing;
+}
+
+.qe-segment-chip__name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qe-segment-chip__meta {
+  overflow: hidden;
+  color: var(--qe-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qe-segment-chip__ramp {
+  position: absolute;
+  right: 8px;
+  bottom: 5px;
+  width: 40px;
+  height: 12px;
+  fill: none;
+  stroke: var(--qe-muted);
+  stroke-width: 1.5;
+}
+
+.qe-clip__transition {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: -6px;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--qe-text);
+  border-radius: 2px;
+  background: var(--qe-well);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.qe-clip__edge {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.qe-clip__edge[data-edge='start'] {
+  left: -3px;
+}
+
+.qe-clip__edge[data-edge='end'] {
+  right: -3px;
+}
+
+.qe-clip__edge::after {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  content: '';
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-clip:hover .qe-clip__edge::after {
+  background: rgba(245, 247, 250, 0.6);
+}
+
+.qe-clip[data-selected='true'] .qe-clip__edge::after {
+  background: var(--qe-mark);
+}
+
+.qe-insert {
+  position: absolute;
+  z-index: 5;
+  top: 2px;
+  bottom: 2px;
+  left: -1px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--qe-white);
+  pointer-events: none;
+}
+
+/* Captions, effects, stickers and sound cues. */
+.qe-item {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  overflow: hidden;
+  border: 1px solid var(--qe-hair);
+  border-radius: 4px;
+  background: #1f1f23;
+  box-shadow: var(--qe-lift);
+  color: var(--qe-text);
+  cursor: grab;
+  font-size: 11px;
+  font-weight: 550;
+  padding: 0 6px;
+  text-align: left;
+  touch-action: none;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion) var(--rf-ease);
+}
+
+.qe-item:hover {
+  background: #2a2a2f;
+}
+
+.qe-item[data-kind='effect'] {
+  background: #2a2a2f;
+}
+
+.qe-item[data-kind='sticker'] {
+  background: #1b1b1e;
+}
+
+.qe-item[data-kind='sfx'] {
+  top: auto;
+  bottom: 3px;
+  height: 18px;
+  border-color: var(--qe-hair-strong);
+  background: var(--qe-control-hover);
+}
+
+.qe-item[data-dragging='true'] {
+  z-index: 4;
+  cursor: grabbing;
+  box-shadow:
+    var(--qe-lift),
+    0 6px 16px rgba(0, 0, 0, 0.5);
+  transform: translateY(-1px);
+}
+
+.qe-item__label {
+  display: block;
+  overflow: hidden;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qe-wave {
+  display: block;
+}
+
+.qe-wave__bar {
+  fill: #5c5c66;
+}
+
+/* Silence the cut would remove: the same rust hatch as the beat strip's. */
+.qe-wave__hatch-wash {
+  fill: var(--qe-rust-wash);
+}
+
+.qe-wave__hatch-line {
+  fill: var(--qe-rust);
+}
+
+.qe-wave__beat {
+  fill: var(--qe-mark);
+}
+
+/* Snap tick: where a dragged edge or clip just caught. */
+.qe-snap {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--qe-mark);
+  pointer-events: none;
+  animation: qe-snap var(--rf-motion) var(--rf-ease);
+}
+
+.qe-snap::before {
+  position: absolute;
+  top: 2px;
+  left: -4px;
+  width: 9px;
+  height: 9px;
+  background: var(--qe-mark);
+  content: '';
+  transform: rotate(45deg);
+}
+
+@keyframes qe-snap {
+  from {
+    opacity: 0.4;
+  }
+}
+
+/* The playhead: the one lit line, with a head on the ruler. No glow (DESIGN.md). */
+.qe-needle {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: var(--qe-mark);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.qe-needle::before {
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 0 0 6px 6px;
+  background: var(--qe-mark);
+  content: '';
+}
+
+.qe-track-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 8px 0 0;
+  color: var(--qe-muted);
+  font-size: 12px;
+}
+
+.qe-track-legend:empty {
+  display: none;
+}
+
+.qe-clip-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 32px;
+  margin-top: 10px;
+}
+
+.qe-clip-tools__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+}
+
+.qe-clip-tools__group .qe-fader {
+  width: 180px;
+  margin-top: 0;
+}
+
+.qe-ramp-preview {
+  width: 64px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--qe-hair);
+  border-radius: 4px;
+  background: var(--qe-field);
+  fill: none;
+  stroke: var(--qe-text);
+  stroke-width: 1.5;
+}
+
+/* ---------- Inspector ---------- */
+
+.qe-inspector {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border-left: 1px solid var(--qe-hair);
+  background: var(--qe-inspector);
+  box-shadow: var(--qe-lift);
+}
+
+/* The saved-edit question, above the Pro panel's own controls. */
+.qe-inspector__prompt {
+  flex: none;
+  border-bottom: 1px solid var(--qe-hair);
+  padding: 12px 16px;
+}
+
+.qe-tabs {
+  position: relative;
+  display: grid;
+  flex: none;
+  border-bottom: 1px solid var(--qe-hair);
+  grid-template-columns: repeat(var(--qe-tab-count), minmax(0, 1fr));
+  padding: 0 8px;
+}
+
+.qe-tabs::after {
+  position: absolute;
+  bottom: -1px;
+  left: 8px;
+  width: calc((100% - 16px) / var(--qe-tab-count));
+  height: 2px;
+  border-radius: 1px;
+  background: var(--qe-text);
+  content: '';
+  transform: translateX(calc(var(--qe-tab-index) * 100%));
+  transition: transform var(--rf-motion-slow) var(--rf-ease-move);
+}
+
+.qe-tab {
+  height: 46px;
+  border: 0;
+  background: transparent;
+  color: var(--qe-muted);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+  transition: color var(--rf-motion-fast) var(--rf-ease), transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-tab:hover,
+.qe-tab[aria-selected='true'] {
+  color: var(--qe-text);
+}
+
+.qe-panel {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 0 16px 24px;
+  animation: qe-panel-in var(--rf-motion) var(--rf-ease);
+}
+
+/* A panel taller than its room fades at the side with more, so a cut-off row reads as "scroll". */
+.qe-panel[data-fade='end'] {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+}
+
+.qe-panel[data-fade='start'] {
+  mask-image: linear-gradient(to bottom, transparent, #000 32px);
+}
+
+.qe-panel[data-fade='both'] {
+  mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+
+@keyframes qe-panel-in {
+  from {
+    transform: translateY(4px);
+  }
+}
+
+.qe-section {
+  border-bottom: 1px solid var(--qe-hair);
+  padding: 18px 0;
+}
+
+.qe-section:last-child {
+  border-bottom: 0;
+}
+
+.qe-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.qe-section__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+/* The place button sits under the toggle, in line with its label (18px box + 10px gap). */
+.qe-hud-row {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.qe-hud-row .qe-btn {
+  margin-left: 28px;
+}
+
+/* Layout cards and caption specimens. */
+.qe-layout-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.qe-specimens {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.qe-layout-card,
+.qe-specimen-card {
+  display: grid;
+  min-height: 44px;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  border: 1px solid var(--qe-hair);
+  border-radius: 8px;
+  background: var(--qe-control);
+  box-shadow: var(--qe-lift);
+  color: var(--qe-muted);
+  cursor: pointer;
+  padding: 10px 6px 8px;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-specimen-card {
+  padding: 6px 6px 8px;
+}
+
+.qe-layout-card:hover,
+.qe-specimen-card:hover {
+  background: var(--qe-control-hover);
+  color: var(--qe-text);
+}
+
+.qe-layout-card:active,
+.qe-specimen-card:active {
+  transform: var(--rf-press);
+}
+
+.qe-layout-card[aria-pressed='true'],
+.qe-specimen-card[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--qe-violet-wash);
+  box-shadow:
+    var(--qe-lift),
+    inset 0 0 0 1.5px var(--qe-violet);
+  color: var(--qe-text);
+}
+
+.qe-layout-card__label,
+.qe-specimen-card__label {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.qe-layout-card__sketch {
+  display: block;
+  width: 32px;
+  height: 57px;
+}
+
+.qe-sketch__frame {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.3);
+}
+
+.qe-sketch__game {
+  fill: #2e2e34;
+}
+
+.qe-sketch__hud {
+  fill: #4a4a53;
+}
+
+.qe-sketch__cam {
+  fill: var(--qe-quiet);
+}
+
+.qe-layout-card[aria-pressed='true'] .qe-sketch__cam {
+  fill: var(--qe-text);
+}
+
+/* The specimen frame is video, so its words use the clip's caption colours. */
+.qe-specimen {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.qe-specimen__frame {
+  fill: #2a2a2f;
+}
+
+.qe-specimen__bar {
+  fill: #000000;
+}
+
+.qe-specimen__box {
+  fill: var(--qe-caption-highlight);
+}
+
+.qe-specimen__word {
+  fill: #ffffff;
+  stroke: #000000;
+  stroke-width: 3px;
+  paint-order: stroke fill;
+  font-family: var(--qe-font);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.qe-specimen[data-style='pop'] .qe-specimen__word,
+.qe-specimen[data-style='highlight'] .qe-specimen__word {
+  font-size: 14px;
+}
+
+.qe-specimen[data-style='clean'] .qe-specimen__word {
+  stroke-width: 1.5px;
+  font-weight: 550;
+}
+
+.qe-specimen[data-style='pop'] .qe-specimen__word--active,
+.qe-specimen[data-style='highlight'] .qe-specimen__word--active,
+.qe-specimen[data-style='bar'] .qe-specimen__word--active {
+  fill: var(--qe-caption-highlight);
+}
+
+.qe-specimen[data-style='karaoke_box'] .qe-specimen__word--active {
+  fill: #000000;
+  stroke: none;
+}
+
+/* Lists. */
+.qe-list {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.qe-list__row {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--qe-radius);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 2px 4px 2px 10px;
+}
+
+.qe-list__card {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--qe-hair);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 8px;
+}
+
+.qe-list__card .qe-list__row {
+  background: transparent;
+  padding: 0;
+}
+
+.qe-list__card .qe-row {
+  margin-top: 0;
+}
+
+.qe-list__name {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qe-list__time {
+  margin-left: 8px;
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.qe-swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.qe-swatch {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qe-swatch);
+  cursor: pointer;
+  padding: 0;
+  transition: box-shadow var(--rf-motion-fast) var(--rf-ease), transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-swatch[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--qe-inspector),
+    0 0 0 3.5px var(--qe-violet);
+}
+
+/* Words to cut. */
+.qe-words {
+  display: flex;
+  max-height: 208px;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  overflow: auto;
+  border: 1px solid var(--qe-hair);
+  border-radius: 8px;
+  background: var(--qe-field);
+  padding: 8px;
+}
+
+.qe-word {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--qe-text);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  padding: 1px 4px;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.qe-word:hover {
+  background: var(--qe-control-hover);
+}
+
+.qe-word[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--qe-quiet);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+/* Tally: the word under the playhead. */
+.qe-word[data-current='true'] {
+  box-shadow: inset 0 -2px 0 var(--qe-mark);
+}
+
+
+/* ---------- Clip Deck: shared parts ---------- */
+
+.cd-ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+}
+
+.cd-ico[data-filled='true'] {
+  fill: currentColor;
+  stroke: none;
+}
+
+.cd-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cd-nowrap {
+  white-space: nowrap;
+}
+
+.qe-shell kbd,
+.cd-done kbd {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid var(--qe-hair-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--qe-r-tag);
+  background: var(--qe-raised);
+  color: var(--qe-ink-soft);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 0 5px;
+}
+
+.cd-btn {
+  display: inline-flex;
+  min-height: 40px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--qe-radius);
+  background: var(--qe-control);
+  color: var(--qe-text);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1;
+  padding: 0 16px;
+  white-space: nowrap;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-btn:hover:not(:disabled) {
+  background: var(--qe-control-hover);
+}
+
+.cd-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.cd-btn--line {
+  border-color: var(--qe-hair-firm);
+  background: transparent;
+}
+
+.cd-btn--line:hover:not(:disabled) {
+  background: var(--qe-raised);
+}
+
+.cd-btn--small {
+  min-height: 36px;
+  font-size: 13px;
+  padding: 0 12px;
+}
+
+.cd-btn--big {
+  min-height: 48px;
+  font-size: 15px;
+  padding: 0 22px;
+}
+
+/* The one main action on a screen: flat violet, its right edge cut at 35.5
+   degrees (the cut is the height times tan 35.5, so --h is its height). */
+.cd-btn--main {
+  --h: 40px;
+  --cut: calc(var(--h) * var(--qe-slope));
+  position: relative;
+  height: var(--h);
+  min-height: var(--h);
+  border: 0;
+  border-radius: var(--qe-radius) 0 0 var(--qe-radius);
+  background: var(--qe-main);
+  color: var(--qe-main-ink);
+  padding-right: calc(var(--cut) + 8px);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%);
+}
+
+.cd-btn--main.cd-btn--big {
+  --h: 48px;
+}
+
+.cd-btn--main:hover:not(:disabled) {
+  background: var(--qe-main-hover);
+}
+
+/* Focus keeps the cut: an ink ring, 2 px wide and 3 px in from every edge, so
+   the shape cannot cut it. Along the slanted edge the insets are 3 and 5 px
+   measured square to it (x 1.941 at the top end, x 0.515 at the bottom end).
+   The rounded corners are drawn in three steps. */
+.cd-btn--main:focus-visible {
+  outline: none;
+}
+
+.cd-btn--main:focus-visible::after {
+  position: absolute;
+  inset: 0;
+  background: var(--qe-main-ink);
+  content: '';
+  pointer-events: none;
+  clip-path: polygon(
+    evenodd,
+    3px 10px,
+    3.94px 6.5px,
+    6.5px 3.94px,
+    10px 3px,
+    calc(100% - 5.82px) 3px,
+    calc(100% - var(--cut) - 1.55px) calc(100% - 3px),
+    10px calc(100% - 3px),
+    6.5px calc(100% - 3.94px),
+    3.94px calc(100% - 6.5px),
+    3px calc(100% - 10px),
+    3px 10px,
+    5px 10px,
+    5px calc(100% - 10px),
+    5.67px calc(100% - 7.5px),
+    7.5px calc(100% - 5.67px),
+    10px calc(100% - 5px),
+    calc(100% - var(--cut) - 2.58px) calc(100% - 5px),
+    calc(100% - 9.71px) 5px,
+    10px 5px,
+    7.5px 5.67px,
+    5.67px 7.5px,
+    5px 10px
+  );
+}
+
+/* The arrow's cut is on its left and its round corners on its right. */
+.cd-export__more:focus-visible::after {
+  clip-path: polygon(
+    evenodd,
+    calc(var(--cut) + 1.55px) 3px,
+    calc(100% - 10px) 3px,
+    calc(100% - 6.5px) 3.94px,
+    calc(100% - 3.94px) 6.5px,
+    calc(100% - 3px) 10px,
+    calc(100% - 3px) calc(100% - 10px),
+    calc(100% - 3.94px) calc(100% - 6.5px),
+    calc(100% - 6.5px) calc(100% - 3.94px),
+    calc(100% - 10px) calc(100% - 3px),
+    5.82px calc(100% - 3px),
+    calc(var(--cut) + 1.55px) 3px,
+    calc(var(--cut) + 2.58px) 5px,
+    9.71px calc(100% - 5px),
+    calc(100% - 10px) calc(100% - 5px),
+    calc(100% - 7.5px) calc(100% - 5.67px),
+    calc(100% - 5.67px) calc(100% - 7.5px),
+    calc(100% - 5px) calc(100% - 10px),
+    calc(100% - 5px) 10px,
+    calc(100% - 5.67px) 7.5px,
+    calc(100% - 7.5px) 5.67px,
+    calc(100% - 10px) 5px,
+    calc(var(--cut) + 2.58px) 5px
+  );
+}
+
+/* Forced colours paint no ink ring: there the whole box shows, outlined. */
+@media (forced-colors: active) {
+  .cd-btn--main:focus-visible {
+    z-index: 1;
+    clip-path: none;
+    outline: 2px solid CanvasText;
+  }
+
+  .cd-btn--main:focus-visible::after {
+    display: none;
+  }
+}
+
+.cd-btn--ghost {
+  background: transparent;
+  color: var(--qe-muted);
+}
+
+.cd-btn--ghost:hover:not(:disabled) {
+  background: var(--qe-raised);
+  color: var(--qe-text);
+}
+
+.cd-btn--icon {
+  width: 40px;
+  padding: 0;
+}
+
+.cd-linkish {
+  justify-self: start;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--qe-violet);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+
+/* ---------- Top bar: brand, mode, history, Make ---------- */
+
+.cd-top {
+  display: grid;
+  min-height: 56px;
+  flex: none;
+  background: var(--qe-ground);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--qe-hair);
+  padding: 0 20px;
+}
+
+/* Under the bar, before the drop zone or the deck: this browser can't make the file. */
+.cd-support {
+  flex: none;
+  margin: 12px 20px 0;
+}
+
+.cd-top__note {
+  grid-column: 3;
+  margin: 0;
+  color: var(--qe-quiet);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cd-brand {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  margin: 0;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.cd-brand__mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+}
+
+/* The mark stays when phones hide the name; the link still says Tiltup. */
+.cd-brand__home {
+  display: flex;
+  min-width: var(--rf-control-touch);
+  min-height: var(--rf-control-touch);
+  align-items: center;
+  gap: 10px;
+  border-radius: 4px;
+  color: var(--qe-text);
+  text-decoration: none;
+}
+
+.cd-brand__name {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+/* Under the strip, out of the top bar: the steps wrap, so none is cut off. */
+
+/* The count lands on its new number with the step that moved it. */
+
+/* relative: keeps the hidden ", done" words in place. The 4px padding leaves
+   room for the focus ring. */
+
+/* A step: plain words when done, a button that takes the step when not. */
+
+/* The line between two steps fills once both are done. */
+
+/* A step done while you watch lands: its dot, its group's tick in the panel
+   and the count all take one short scale and settle together (cd-land). */
+
+/* All five: the dots grow a little and take a violet halo. */
+
+.cd-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cd-mode {
+  display: inline-flex;
+  border: 1px solid var(--qe-hair);
+  border-radius: var(--qe-r-pill);
+  background: var(--qe-panel);
+  padding: 3px;
+}
+
+.cd-mode button {
+  min-height: 32px;
+  border: 0;
+  border-radius: var(--qe-r-pill);
+  background: transparent;
+  color: var(--qe-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0 14px;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-mode button:hover:not([aria-pressed='true']) {
+  color: var(--qe-text);
+}
+
+.cd-mode button[aria-pressed='true'] {
+  background: var(--qe-control);
+  color: var(--qe-text);
+}
+
+/* The phone form of the switch: one pill, ringed in violet like a picked card while Pro is on. */
+.cd-mode-toggle {
+  display: none;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--qe-hair);
+  border-radius: var(--qe-r-pill);
+  background: var(--qe-panel);
+  color: var(--qe-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 12px;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    border-color var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease);
+}
+
+/* On: the picked look every pressed choice here has, a violet rim and wash. */
+.cd-mode-toggle[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--qe-violet-wash);
+  box-shadow: 0 0 0 2px var(--qe-violet);
+  color: var(--qe-text);
+}
+
+.cd-history {
+  display: flex;
+  gap: 2px;
+}
+
+.cd-export {
+  position: relative;
+  display: inline-flex;
+}
+
+/* A normal-width split: the arrow's left edge runs parallel to Make's cut,
+   3 px apart, and the clip-path keeps each one's clicks on its own side. */
+.cd-export__main {
+  padding-left: 16px;
+}
+
+.cd-export__more {
+  width: calc(var(--cut) + 30px);
+  margin-left: calc(3px - var(--cut));
+  border-radius: 0 var(--qe-radius) var(--qe-radius) 0;
+  padding: 0 0 0 calc(var(--cut) * 0.5);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* ---------- Main: the stage and the loadout ---------- */
+
+.cd-main {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 384px;
+  gap: 16px;
+  padding: 12px 20px;
+}
+
+.cd-stage {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  /* One column that never grows past the stage, so a long file name gives way. */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: center;
+  gap: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--qe-hair);
+  border-radius: var(--qe-r-hero);
+  background: var(--qe-well);
+  padding: 12px 20px 20px;
+}
+
+.cd-stagebar {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.cd-file {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  color: var(--qe-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* The name gives way in the middle: its start shrinks, its end stays. */
+.cd-file b {
+  display: flex;
+  min-width: 0;
+  color: var(--qe-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cd-file__head {
+  min-width: 2ch;
+  flex: 0 1000 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The end gives way only once the start is down to its first letter. */
+.cd-file__tail {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The extension never gives way: it says what the file is. */
+.cd-file__ext {
+  flex: none;
+}
+
+.cd-replace .cd-ico {
+  display: none;
+}
+
+.cd-file > span:last-child {
+  white-space: nowrap;
+}
+
+.cd-badge {
+  display: inline-flex;
+  min-height: 22px;
+  flex: none;
+  align-items: center;
+  border-radius: var(--qe-r-tag);
+  background: var(--qe-control);
+  color: var(--qe-ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.cd-stagebar__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cd-seg {
+  display: inline-flex;
+  border: 1px solid var(--qe-hair);
+  border-radius: var(--qe-radius);
+  background: var(--qe-panel);
+  padding: 3px;
+}
+
+.cd-seg button {
+  min-height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--qe-muted);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 10px;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-seg button:hover:not([aria-pressed='true']) {
+  color: var(--qe-text);
+}
+
+.cd-seg button[aria-pressed='true'] {
+  background: var(--qe-control);
+  color: var(--qe-text);
+}
+
+.cd-seg__label {
+  align-self: center;
+  color: var(--qe-quiet);
+  font-size: 12px;
+  font-weight: 550;
+  padding: 0 6px 0 8px;
+}
+
+/* The safe zones are advice over the preview: one picker, one Tab stop. */
+.cd-zonepick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cd-zonepick > span {
+  color: var(--qe-quiet);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.cd-zonepick .qe-select {
+  height: 32px;
+}
+
+/* The phone: 9:16 by default, square or wide when the output says so. */
+.cd-phonewrap {
+  position: relative;
+  display: grid;
+  width: 100%;
+  justify-items: center;
+}
+
+.cd-phone {
+  position: relative;
+  width: min(100%, calc(var(--qe-phone-h) * 9 / 16));
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: var(--qe-r-phone);
+  background: #000000;
+  box-shadow:
+    0 0 0 1px var(--qe-hair-strong),
+    0 24px 60px rgb(0 0 0 / 0.55);
+  view-transition-name: qe-frame;
+}
+
+.cd-phone[data-aspect='1:1'] {
+  width: min(100%, var(--qe-phone-h));
+  aspect-ratio: 1;
+  border-radius: var(--qe-r-card);
+}
+
+.cd-phone[data-aspect='16:9'] {
+  width: min(100%, 760px, calc(var(--qe-phone-h) * 16 / 9));
+  aspect-ratio: 16 / 9;
+  border-radius: var(--qe-r-card);
+}
+
+/* Adjusting boxes: the whole source frame, no phone around it. */
+.cd-phone[data-mode='crop'] {
+  width: min(100%, 760px);
+  aspect-ratio: auto;
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.cd-zones {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Four violet corner ticks mark the frame that goes out (page only, never the
+   MP4), drawn over the safe zones. */
+.cd-ticks {
+  position: absolute;
+  inset: 7px;
+  pointer-events: none;
+}
+
+.cd-ticks > i {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border: 0 solid var(--qe-violet);
+}
+
+.cd-ticks > i:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-width: 3px 0 0 3px;
+}
+
+.cd-ticks > i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-width: 3px 3px 0 0;
+}
+
+.cd-ticks > i:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 3px 3px;
+}
+
+.cd-ticks > i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-width: 0 3px 3px 0;
+}
+
+/* An outline only, so the clip under it keeps its own light; each name gets a
+   small dark chip of its own to stay readable over any picture. */
+.cd-zone {
+  position: absolute;
+  border: 1.5px dashed rgb(255 255 255 / 0.55);
+  border-radius: var(--qe-radius);
+}
+
+.cd-zone > span {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  border-radius: 6px;
+  background: rgb(9 9 10 / 0.7);
+  color: rgb(255 255 255 / 0.88);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  padding: 2px 6px;
+}
+
+.cd-zone[data-band='buttons'] > span {
+  top: 8px;
+  padding: 6px 2px;
+  left: 50%;
+  translate: -50% 0;
+  writing-mode: vertical-rl;
+}
+
+/* The drag line: the cam/gameplay border, or the corner cam's left edge. */
+.cd-dragline {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+
+/* The deck's violet ring, drawn inside the line so the phone's edge does not clip it. */
+.cd-dragline:focus-visible {
+  outline-offset: -2px;
+}
+
+.cd-dragline[data-axis='y'] {
+  right: 0;
+  left: 0;
+  /* A 44px grab; the line and grip inside stay thin. */
+  height: 44px;
+  translate: 0 -50%;
+  cursor: ns-resize;
+}
+
+.cd-dragline[data-axis='x'] {
+  width: 44px;
+  translate: -50% 0;
+  cursor: ew-resize;
+}
+
+.cd-dragline::before {
+  position: absolute;
+  background: var(--qe-white);
+  box-shadow: 0 0 0 1px var(--qe-white-ink);
+  content: '';
+  opacity: 0.7;
+  transition: opacity var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-dragline[data-axis='y']::before {
+  right: 0;
+  left: 0;
+  height: 2px;
+}
+
+.cd-dragline[data-axis='x']::before {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.cd-dragline__grip {
+  position: relative;
+  width: 36px;
+  height: 12px;
+  border-radius: var(--qe-r-pill);
+  background: var(--qe-white);
+  box-shadow: 0 0 0 1px var(--qe-white-ink);
+  transition: transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-dragline[data-axis='x'] .cd-dragline__grip {
+  width: 12px;
+  height: 36px;
+}
+
+.cd-dragline:hover::before,
+.cd-dragline:focus-visible::before,
+.cd-dragline:active::before {
+  opacity: 1;
+}
+
+.cd-dragline:active .cd-dragline__grip {
+  transform: scale(1.12);
+}
+
+/* The receipt for several files: one row per file. */
+.cd-files {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cd-file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  border-radius: 12px;
+  background: var(--qe-raised);
+  padding: 10px 12px;
+}
+
+.cd-file-row b {
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.cd-file-row small {
+  display: block;
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cd-file-row[data-status='failed'] small {
+  color: var(--qe-danger);
+}
+
+.cd-file-row[data-status='waiting'],
+.cd-file-row[data-status='cancelled'] {
+  color: var(--qe-muted);
+}
+
+.cd-file-row[data-status='waiting'] small,
+.cd-file-row[data-status='cancelled'] small {
+  color: var(--qe-quiet);
+}
+
+.cd-file-row .cd-stamp {
+  font-size: 12px;
+}
+
+/* The safe-zone flag beside the phone, under it on narrower stages. */
+.cd-flag {
+  position: absolute;
+  z-index: 2;
+  top: 64%;
+  left: calc(50% + var(--qe-phone-h) * 9 / 32 + 16px);
+  display: grid;
+  width: 220px;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+  border-radius: 14px;
+  background: var(--qe-raised);
+  box-shadow:
+    0 0 0 1px var(--qe-hair-strong),
+    0 8px 24px rgb(0 0 0 / 0.5);
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 12px;
+  animation: cd-rise var(--rf-motion-enter) var(--rf-ease);
+}
+
+.cd-flag > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--qe-text);
+}
+
+.cd-flag .cd-btn {
+  grid-column: 2;
+  justify-self: start;
+}
+
+/* The safe zones' key: the Safe zone select's description. It is read with the
+   select everywhere, and shown beside it only where the bar has room for it in
+   two lines (a wide stage, below); elsewhere it is hidden from the eye only. */
+.cd-zonehint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.cd-stagebar > .qe-error {
+  flex: 1 0 100%;
+}
+
+/* A quiet line under the source frame while adjusting boxes. */
+.cd-stage__note {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--qe-quiet);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* "Remember for this streamer", under the source frame while adjusting boxes. */
+.cd-remember {
+  display: grid;
+  width: min(100%, 460px);
+  gap: 8px;
+}
+
+.cd-remember__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cd-remember__row .qe-input {
+  flex: 1 1 160px;
+}
+
+/* ---------- Beat deck: transport, strip, sparks, pads ---------- */
+
+.cd-deck {
+  display: grid;
+  width: min(100%, 760px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.cd-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cd-play {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--qe-text);
+  color: var(--qe-ground);
+  cursor: pointer;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-play:hover {
+  background: var(--qe-ink-soft);
+}
+
+.cd-play .cd-ico {
+  width: 20px;
+  height: 20px;
+}
+
+/* The time is the readout you watch: heavy, with steady figures. The total
+   sits quietly beside it. */
+.cd-time {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.cd-time > span {
+  color: var(--qe-quiet);
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: 0;
+}
+
+/* The hint takes the room between the time and the toggle and wraps in it,
+   so the toggle stays on the Play row. */
+.cd-hint {
+  min-width: 160px;
+  flex: 1 1 0;
+  color: var(--qe-quiet);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: right;
+  text-wrap: balance;
+}
+
+/* Add effects, on the Play row: the same toggle as the panel's. */
+.cd-transport__fx {
+  flex: none;
+  margin-left: auto;
+}
+
+.cd-hint + .cd-transport__fx {
+  margin-left: 0;
+}
+
+.cd-strip {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--qe-hair);
+  border-radius: 14px;
+  background: var(--qe-panel);
+}
+
+.cd-strip__track {
+  position: relative;
+  height: 76px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.cd-strip__track:focus-visible {
+  outline-offset: -2px;
+}
+
+.cd-wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cd-wave__rest rect {
+  fill: var(--qe-violet);
+  fill-opacity: 0.3;
+}
+
+.cd-wave__played rect {
+  fill: var(--qe-violet);
+}
+
+.cd-dead {
+  fill: url(#cd-hatch);
+}
+
+/* Quiet gaps: what Cut quiet gaps takes out, hatched in rust. Solid 2 px
+   strokes on a faint wash, so each stroke keeps 3:1 against the strip. */
+.cd-hatch__fill {
+  fill: var(--qe-rust-wash);
+}
+
+.cd-hatch__line {
+  fill: var(--qe-rust);
+}
+
+.cd-beat {
+  position: absolute;
+  top: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--qe-ink-soft);
+  pointer-events: none;
+  rotate: 45deg;
+  translate: -50% 0;
+}
+
+.cd-needle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--qe-text);
+  pointer-events: none;
+  translate: -1px 0;
+}
+
+/* Sparks ride along the bottom of the strip in two rows, so neighbours don't
+   sit on each other; the lane lets clicks through to the strip between them.
+   Touch screens get a lane of their own with 44px pills (below). */
+.cd-sparks {
+  --cd-spark-h: 24px;
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--cd-spark-h) * 2 + 14px);
+  pointer-events: none;
+}
+
+.cd-spark {
+  position: absolute;
+  bottom: 5px;
+  left: clamp(46px, var(--at), calc(100% - 46px));
+  display: inline-flex;
+  height: var(--cd-spark-h);
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--qe-r-pill);
+  background: var(--qe-raised);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 0 2px 0 10px;
+  pointer-events: auto;
+  translate: -50% 0;
+  white-space: nowrap;
+  animation: cd-spark-in var(--rf-motion-enter) var(--rf-ease) both;
+}
+
+.cd-spark[data-row='1'] {
+  bottom: calc(var(--cd-spark-h) + 9px);
+}
+
+.cd-spark button {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--qe-quiet);
+  cursor: pointer;
+  padding: 0;
+}
+
+.cd-spark button:hover {
+  background: var(--qe-control);
+  color: var(--qe-text);
+}
+
+.cd-spark button .cd-ico {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.6;
+}
+
+/* Every spark reads the same: its name says which pad it was. */
+.cd-spark {
+  color: var(--qe-text);
+  box-shadow:
+    0 0 0 1px var(--qe-hair-firm),
+    0 3px 12px rgb(0 0 0 / 0.5);
+}
+
+@keyframes cd-spark-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.6);
+  }
+}
+
+@keyframes cd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* A tick landing: small, a touch past full size, then settled where it rests
+   (no end frame, so the all-ready dots settle on their own 1.08). */
+@keyframes cd-land {
+  from {
+    transform: scale(0.55);
+  }
+
+  60% {
+    transform: scale(1.14);
+  }
+}
+
+/* The five arcade pads. */
+.cd-pads {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cd-pad {
+  --c: var(--qe-violet);
+  --w: var(--qe-violet-wash);
+  display: grid;
+  min-width: 0;
+  min-height: 92px;
+  align-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--qe-hair-strong);
+  border-bottom-width: 3px;
+  border-radius: var(--qe-r-card);
+  background: var(--qe-raised);
+  color: var(--qe-text);
+  cursor: pointer;
+  padding: 12px;
+  text-align: left;
+  transition:
+    transform var(--rf-motion-fast) var(--rf-ease),
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    border-color var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-pad:hover {
+  background: #202024;
+}
+
+.cd-pad[data-hit='true'],
+.cd-pad:active {
+  border-color: var(--c);
+  border-bottom-width: 1px;
+  background: var(--w);
+  transform: translateY(2px) scale(0.97);
+}
+
+.cd-pad__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* The LED is off until the pad is hit, then lights violet. */
+.cd-pad__led {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--qe-hair-firm);
+  box-shadow: 0 0 0 3px var(--qe-hair);
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-pad[data-hit='true'] .cd-pad__led {
+  background: var(--c);
+  box-shadow: 0 0 0 3px var(--w);
+}
+
+.cd-pad__name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.cd-pad__name .cd-ico {
+  width: 20px;
+  height: 20px;
+  color: var(--qe-ink-soft);
+}
+
+.cd-pad__sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--qe-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.cd-deck__note {
+  min-height: 1.45em;
+  margin: 0;
+  color: var(--qe-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+
+/* ---------- Loadout: Frame, Tighten, Caption, Finish ---------- */
+
+.cd-loadout {
+  display: grid;
+  min-height: 0;
+  align-content: start;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.cd-card {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--qe-hair);
+  border-radius: var(--qe-r-card);
+  background: var(--qe-panel);
+  padding: 14px 16px;
+}
+
+.cd-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  line-height: 1.3;
+}
+
+.cd-card h3 {
+  margin: 0;
+  color: var(--qe-muted);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.cd-card__note {
+  margin: 0;
+  color: var(--qe-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.cd-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cd-group {
+  display: grid;
+  gap: 8px;
+}
+
+.cd-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cd-group__head .qe-seg {
+  width: 112px;
+  flex: none;
+}
+
+.cd-tile {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  border: 1px solid var(--qe-hair);
+  border-radius: 12px;
+  background: var(--qe-raised);
+  color: var(--qe-ink-soft);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 10px 4px 8px;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-tile:hover {
+  background: #202024;
+}
+
+.cd-tile[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--qe-violet-wash);
+  box-shadow: 0 0 0 2px var(--qe-violet);
+  color: var(--qe-text);
+}
+
+/* The format wall: each card is a live preview of the clip in its format. */
+.cd-wall {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cd-wall__item {
+  display: grid;
+}
+
+.cd-wall__card {
+  align-content: start;
+  border-radius: 12px;
+  line-height: 1.2;
+  padding: 6px 6px 8px;
+  text-align: center;
+}
+
+/* Small live thumbnails: well under a quarter of the preview's height. */
+.cd-wall__shot {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: calc(var(--qe-phone-h) * 0.22);
+  aspect-ratio: 9 / 16;
+  /* Nested in the card: its 12 px radius less the 6 px padding. */
+  border-radius: 6px;
+  background: var(--qe-field);
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cd-wall[data-deal='true'] .cd-wall__item {
+    animation: cd-rise var(--rf-motion-slow) var(--rf-ease) both;
+    animation-delay: calc(var(--i) * var(--rf-motion-stagger));
+  }
+}
+
+.cd-zap {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.cd-zap__note {
+  color: var(--qe-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cd-zap__note b {
+  color: var(--qe-text);
+  font-weight: 700;
+}
+
+.cd-zap__ask {
+  grid-column: 1 / -1;
+}
+
+.cd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cd-row__text {
+  display: grid;
+  gap: 1px;
+}
+
+.cd-row__text b {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.cd-row__text small {
+  color: var(--qe-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* The switch is a 46x44 target; the track and knob are drawn inside it. */
+.cd-switch {
+  position: relative;
+  width: 46px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.cd-switch::before {
+  position: absolute;
+  top: 10px;
+  right: 2px;
+  width: 42px;
+  height: 24px;
+  border-radius: var(--qe-r-pill);
+  background: var(--qe-control);
+  box-shadow: inset 0 0 0 1px var(--qe-hair-firm);
+  content: '';
+  transition: background-color var(--rf-motion-settle) var(--rf-ease);
+}
+
+.cd-switch::after {
+  position: absolute;
+  top: 13px;
+  right: 23px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--qe-muted);
+  content: '';
+  transition:
+    translate var(--rf-motion-slide) var(--rf-ease),
+    background-color var(--rf-motion-settle) var(--rf-ease);
+}
+
+.cd-switch[aria-checked='true']::before {
+  background: var(--qe-violet);
+  box-shadow: none;
+}
+
+.cd-switch[aria-checked='true']::after {
+  background: var(--qe-violet-ink);
+  translate: 18px 0;
+}
+
+.cd-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.cd-switch:focus-visible {
+  outline-offset: -4px;
+}
+
+.cd-styles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cd-style {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  border: 1px solid var(--qe-hair);
+  border-radius: var(--qe-radius);
+  background: var(--qe-field);
+  color: var(--qe-text);
+  cursor: pointer;
+  padding: 9px 4px 7px;
+  transition: box-shadow var(--rf-motion-fast) var(--rf-ease), transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-style[aria-pressed='true'] {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--qe-violet);
+}
+
+/* The highlight colours: six small chips, so the creator's colours stay quiet in the panel. */
+.cd-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 36px);
+  gap: 4px;
+}
+
+.cd-swatch {
+  display: grid;
+  width: 36px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--qe-radius);
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-swatch::before {
+  grid-area: 1 / 1;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--cd-swatch);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.28);
+  content: '';
+  transition: box-shadow var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-swatch .cd-ico {
+  grid-area: 1 / 1;
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+.cd-swatch:hover {
+  background: var(--qe-raised);
+}
+
+/* A gap, a ring and a check: picked reads the same on every fill, violet included. */
+.cd-swatch[aria-pressed='true']::before {
+  box-shadow:
+    0 0 0 2px var(--qe-panel),
+    0 0 0 4px var(--qe-violet);
+}
+
+.cd-style small {
+  color: var(--qe-muted);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.cd-style__spec {
+  display: block;
+  min-height: 22px;
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+  white-space: nowrap;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.cd-style[data-style='pop'] .cd-style__spec {
+  color: #ffffff;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px #000000;
+}
+
+.cd-style[data-style='pop'] em {
+  color: var(--qe-caption-highlight);
+  font-style: normal;
+}
+
+.cd-style[data-style='highlight'] .cd-style__spec span {
+  border-radius: 4px;
+  background: var(--qe-caption-highlight);
+  color: var(--qe-caption-highlight-ink);
+  padding: 1px 4px;
+}
+
+.cd-style[data-style='clean'] .cd-style__spec {
+  font-weight: 600;
+  text-transform: none;
+}
+
+.cd-style[data-style='bar'] .cd-style__spec span {
+  border-radius: 3px;
+  background: #000000;
+  color: #ffffff;
+  font-size: 11px;
+  padding: 3px 6px;
+}
+
+.cd-words {
+  display: flex;
+  max-height: 168px;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.cd-word {
+  min-height: 32px;
+  border: 1px solid var(--qe-hair-strong);
+  border-radius: var(--qe-r-pill);
+  background: var(--qe-raised);
+  color: var(--qe-ink-soft);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 11px;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    color var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-word:hover {
+  border-color: var(--qe-hair-firm);
+  background: var(--qe-control-hover);
+  color: var(--qe-text);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+
+/* Fixing a word respells it, so hovering it doesn't strike it out. */
+.cd-words[data-tap='fix'] .cd-word:hover {
+  border-color: var(--qe-hair-strong);
+  background: var(--qe-control-hover);
+  color: var(--qe-text);
+  text-decoration: none;
+}
+
+.cd-word__fix {
+  flex: 0 1 160px;
+  border-radius: var(--qe-r-pill);
+  padding: 0 11px;
+}
+
+/* The word being said right now. */
+.cd-word[data-now='true'] {
+  box-shadow: inset 0 -2px 0 var(--qe-violet);
+  color: var(--qe-text);
+}
+
+.cd-carts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* A cartridge: a tab on top, a name, its colours and what it adds. */
+.cd-cart {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  border: 1px solid var(--qe-hair-strong);
+  border-radius: 12px 12px 8px 8px;
+  background: var(--qe-raised);
+  color: var(--qe-text);
+  cursor: pointer;
+  padding: 18px 10px 10px;
+  text-align: left;
+  transition:
+    background-color var(--rf-motion-fast) var(--rf-ease),
+    box-shadow var(--rf-motion-fast) var(--rf-ease),
+    transform var(--rf-motion-fast) var(--rf-ease);
+}
+
+.cd-cart::before {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 34%;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--qe-hair-firm);
+  content: '';
+  translate: -50% 0;
+}
+
+.cd-cart:hover {
+  background: #202024;
+}
+
+.cd-cart b {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.cd-cart small {
+  color: var(--qe-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.cd-cart__dots {
+  display: flex;
+  gap: 4px;
+}
+
+.cd-cart__dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.cd-cart__dots i[data-dot='violet'] {
+  background: var(--qe-violet);
+}
+
+.cd-cart__dots i[data-dot='mid'] {
+  background: var(--qe-quiet);
+}
+
+.cd-cart__dots i[data-dot='ink'] {
+  background: var(--qe-text);
+}
+
+.cd-cart[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--qe-violet-wash);
+  box-shadow: 0 0 0 2px var(--qe-violet);
+}
+
+.cd-cart[aria-pressed='true']::before {
+  background: var(--qe-violet);
+}
+
+/* ---------- Pro: the inspector in the loadout column, lanes in the drawer ---------- */
+
+.cd-main > .qe-inspector {
+  overflow: hidden;
+  border: 1px solid var(--qe-hair);
+  border-radius: var(--qe-r-card);
+}
+
+.qe-output {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  border-bottom: 1px solid var(--qe-hair);
+  padding: 12px 16px;
+}
+
+.cd-drawer {
+  flex: none;
+  border-top: 1px solid var(--qe-hair);
+  background: var(--qe-panel);
+}
+
+.cd-drawer__bar {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--qe-text);
+  cursor: pointer;
+  padding: 0 20px;
+  text-align: left;
+}
+
+.cd-drawer__bar:hover {
+  background: var(--qe-raised);
+}
+
+.cd-drawer__bar b {
+  flex: none;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.cd-drawer__bar small {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qe-quiet);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cd-drawer__bar kbd {
+  margin-left: auto;
+}
+
+.cd-lanes {
+  max-height: 46dvh;
+  overflow-y: auto;
+  background: var(--qe-panel);
+  animation: cd-rise var(--rf-motion-enter) var(--rf-ease);
+}
+
+.qe-shell[data-instant='true'] .cd-lanes {
+  animation: none;
+}
+
+.cd-lanes > .qe-timeline {
+  border-top: 1px solid var(--qe-hair);
+}
+
+/* Simple with its pads open on a wide stage: the phone gives up what the pads
+   and their note take, so they sit on screen under the strip. Only the stage's
+   phone; the format cards keep their size. Adjusting boxes, the source frame
+   does the same (its height, times the source's shape, caps its width). */
+@media (min-width: 961px) {
+  .qe-shell[data-deck='simple'] .cd-stage:has(.cd-pads) {
+    --qe-phone-h: clamp(300px, calc(100dvh - 504px), 590px);
+  }
+
+  .qe-shell[data-deck='simple'] .cd-stage:has(.cd-pads) .cd-phone[data-mode='crop'] .qe-crop {
+    width: min(100%, calc(max(220px, 100dvh - 575px) * var(--qe-src-ar, 1.7778)));
+    margin-inline: auto;
+  }
+}
+
+/* ---------- A wide stage: Clip ready beside the phone ---------- */
+
+/* From a 1340 px window the stage is 900 px wide or more (the side panel takes
+   384 and the gaps 56). The safe zones' key gets a place in the stage's bar,
+   and the Clip ready list stands beside a 9:16 phone, so the clip, Play, the
+   whole strip and the list all sit on the first screen. Narrower stages keep
+   the list under the strip. */
+@media (min-width: 1340px) {
+  .cd-stagebar {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
+    gap: 8px 20px;
+  }
+
+  .cd-stagebar > .cd-file {
+    grid-area: 1 / 1;
+  }
+
+  .cd-stagebar > .cd-stagebar__tools {
+    grid-area: 1 / 3;
+  }
+
+  .cd-stagebar > .qe-error {
+    grid-column: 1 / -1;
+  }
+
+  .cd-stagebar > .cd-zonehint {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    container-type: inline-size;
+    grid-area: 1 / 2;
+    white-space: normal;
+  }
+
+  .cd-zonehint > span {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--qe-quiet);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    text-align: right;
+    text-wrap: balance;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .cd-stage:has(> .cd-phonewrap > .cd-phone[data-mode='preview'][data-aspect='9:16']) {
+    grid-template-columns: minmax(0, 1fr) calc(var(--qe-phone-h) * 9 / 16) minmax(0, 1fr);
+    column-gap: 28px;
+  }
+
+  .cd-stage:has(> .cd-phonewrap > .cd-phone[data-mode='preview'][data-aspect='9:16']) > * {
+    grid-column: 1 / -1;
+  }
+
+  .cd-stage:has(> .cd-phonewrap > .cd-phone[data-mode='preview'][data-aspect='9:16']) > .cd-stagebar {
+    grid-row: 1;
+  }
+
+  .cd-stage:has(> .cd-phonewrap > .cd-phone[data-mode='preview'][data-aspect='9:16']) > .cd-phonewrap {
+    grid-area: 2 / 2;
+  }
+
+  .cd-stage:has(> .cd-phonewrap > .cd-phone[data-mode='preview'][data-aspect='9:16']) > .cd-deck {
+    grid-row: 3;
+  }
+
+  /* The flag moves to the phone's other side, clear of the list. */
+  .cd-stage:has(> .cd-phonewrap > .cd-phone[data-mode='preview'][data-aspect='9:16']) .cd-flag {
+    right: calc(100% + 16px);
+    left: auto;
+  }
+
+  /* The list, top to bottom, its count the heading; a rail joins the dots. */
+
+  /* From under the dot above to over this one: the dots sit 44 px apart. */
+}
+
+/* Too narrow a gap for the key in two lines: it stays the select's description
+   and leaves the eye. */
+@container (max-width: 179px) {
+  .cd-zonehint > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Pro opens the lanes; the phone gives up the height, and takes just enough
+   that the pads under it start below the stage's edge instead of peeking. */
+.qe-shell[data-deck='pro'] {
+  --qe-phone-h: clamp(220px, calc(100dvh - 563px), 520px);
+}
+
+/* A short desktop window: the lanes give back some height and the phone takes
+   what the stage has left (the bar, the drawer's bar, the stage's padding, its
+   own bar and the gap to the pads come to 196 px). Taller windows keep the
+   sizes above. */
+@media (min-width: 961px) and (max-height: 900px) {
+  .qe-shell[data-deck='pro'] {
+    --qe-phone-h: clamp(220px, calc(62dvh - 196px), 520px);
+  }
+
+  .qe-shell[data-deck='pro'] .cd-lanes {
+    max-height: 38dvh;
+  }
+}
+
+/* ---------- Empty state: drop a clip ---------- */
+
+.cd-empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 40px 16px;
+}
+
+.cd-dropzone {
+  display: grid;
+  width: min(640px, 100%);
+  justify-items: center;
+  gap: 14px;
+  border: 1.5px dashed var(--qe-hair-firm);
+  border-radius: var(--qe-r-hero);
+  background: var(--qe-well);
+  padding: 48px 40px 40px;
+  text-align: center;
+  transition:
+    border-color var(--rf-motion-fast) var(--rf-ease),
+    background-color var(--rf-motion-fast) var(--rf-ease);
+  view-transition-name: qe-frame;
+}
+
+.cd-dropzone[data-dragging='true'] {
+  border-style: solid;
+  border-color: var(--qe-violet);
+  background: var(--qe-violet-wash);
+}
+
+.cd-dropzone__phone {
+  display: grid;
+  width: 60px;
+  aspect-ratio: 9 / 16;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--qe-raised);
+  box-shadow: 0 0 0 1px var(--qe-hair-strong);
+  color: var(--qe-violet);
+}
+
+.cd-dropzone__phone .cd-ico {
+  width: 24px;
+  height: 24px;
+}
+
+.cd-dropzone__title {
+  margin: 4px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.cd-dropzone__copy {
+  max-width: 52ch;
+  margin: 0;
+  color: var(--qe-muted);
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.cd-dropzone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.cd-dropzone__fine {
+  margin: 0;
+  color: var(--qe-quiet);
+  font-size: 12.5px;
+}
+
+/* ---------- Done card: making, then the clip is ready ---------- */
+
+.cd-done {
+  width: min(440px, calc(100vw - 32px));
+  border: 1px solid var(--qe-hair-strong);
+  border-radius: 20px;
+  background: var(--qe-panel);
+  box-shadow: 0 30px 80px rgb(0 0 0 / 0.6);
+  padding: 0;
+}
+
+.cd-done::backdrop {
+  background: rgb(9 9 10 / 0.72);
+}
+
+/* It arrives on the shared dialog motion in tokens.css; it opens and closes
+   inside a view transition, which carries its exit. */
+
+.cd-done__body {
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+}
+
+.cd-done__top {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.cd-done__thumb {
+  display: block;
+  width: 64px;
+  aspect-ratio: 9 / 16;
+  border-radius: var(--qe-radius);
+  background: var(--qe-raised);
+  box-shadow: 0 0 0 1px var(--qe-hair-strong);
+  object-fit: cover;
+}
+
+.cd-done h2 {
+  margin: 0 0 4px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.cd-done__top p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--qe-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.cd-done__progress {
+  display: grid;
+  gap: 8px;
+}
+
+.cd-done__progress p {
+  margin: 0;
+  color: var(--qe-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cd-meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--qe-r-pill);
+  background: var(--qe-raised);
+}
+
+/* The fill slides in from the left (transform only); the track clips it. */
+.cd-meter > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--qe-violet);
+  transition: transform var(--rf-motion-lift) var(--rf-ease);
+}
+
+.cd-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  border-radius: 12px;
+  background: var(--qe-raised);
+  padding: 12px;
+}
+
+.cd-facts dt {
+  color: var(--qe-quiet);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.cd-facts dd {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cd-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  margin: 0;
+  color: var(--qe-violet);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.cd-stamp .cd-ico {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.6;
+}
+
+.cd-done__actions {
+  display: grid;
+  gap: 8px;
+}
+
+.cd-done__actions > .cd-btn {
+  min-height: 46px;
+}
+
+.cd-done__actions > .cd-btn--main {
+  --h: 46px;
+}
+
+.cd-next {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.cd-next > .cd-btn {
+  min-height: 46px;
+}
+
+.cd-emote {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border: 1px dashed var(--qe-hair-firm);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.cd-emote__px {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--qe-violet-wash);
+}
+
+.cd-emote__px i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--qe-violet);
+}
+
+.cd-emote b {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.cd-emote small {
+  display: block;
+  color: var(--qe-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cd-done__fine {
+  margin: 0;
+  color: var(--qe-quiet);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+}
+
+/* ---------- View transitions between screens ---------- */
+
+::view-transition-group(qe-frame) {
+  animation-duration: var(--rf-motion-enter);
+  animation-timing-function: var(--rf-ease);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--rf-motion);
+  animation-timing-function: var(--rf-ease);
+}
+
+/* ---------- Wide screens: the page fits the window ---------- */
+
+@media (min-width: 961px) {
+  .qe-shell[data-has-source='true'] {
+    height: 100dvh;
+  }
+}
+
+/* The flag needs room beside the phone; otherwise it sits under it. */
+@media (max-width: 1279px) {
+  .cd-phonewrap {
+    gap: 10px;
+  }
+
+  .cd-flag {
+    position: static;
+    width: min(100%, 360px);
+  }
+}
+
+/* ---------- Narrow screens: one column, the page scrolls ---------- */
+
+@media (max-width: 960px) {
+  .qe-shell,
+  .qe-shell[data-deck='pro'],
+  .cd-done {
+    --qe-phone-h: min(540px, 62dvh);
+  }
+
+  .cd-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px 16px;
+  }
+
+  .cd-stage,
+  .cd-loadout {
+    overflow: visible;
+  }
+
+  .cd-main > .qe-inspector .qe-panel {
+    overflow: visible;
+  }
+
+  .cd-hint {
+    display: none;
+  }
+
+  .cd-lanes {
+    max-height: none;
+  }
+}
+
+@media (max-width: 760px) {
+  /* One row on a phone: the mark, the Pro toggle, Undo and Redo, then Make. */
+  .cd-top {
+    grid-template-areas: 'brand mode history export';
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+
+  .cd-brand {
+    grid-area: brand;
+  }
+
+  .cd-brand__name {
+    display: none;
+  }
+
+  .cd-actions {
+    display: contents;
+  }
+
+  /* The two-way switch folds into one toggle on a phone. */
+  .cd-mode {
+    display: none;
+  }
+
+  .cd-mode-toggle {
+    display: inline-flex;
+    grid-area: mode;
+  }
+
+  .cd-history {
+    grid-area: history;
+  }
+
+  .cd-export {
+    grid-area: export;
+    justify-self: end;
+  }
+
+  .cd-top__note {
+    grid-column: 2 / -1;
+    justify-self: end;
+  }
+
+  .cd-stage {
+    border-radius: var(--qe-r-card);
+    padding: 12px;
+  }
+
+  .cd-file > span:last-child,
+  .cd-seg__label,
+  .cd-zonepick > span {
+    display: none;
+  }
+
+  /* The file name gives way, so the bar stays one row above the phone; only
+     the safe-zone line wraps under it. */
+  .cd-stagebar {
+    flex-wrap: wrap;
+  }
+
+  .cd-file {
+    flex: 1 1 0;
+  }
+
+  /* Replace video is its icon on a phone; the words stay its name. */
+  .cd-replace {
+    position: relative;
+    width: 44px;
+    padding: 0;
+  }
+
+  .cd-replace .cd-ico {
+    display: block;
+  }
+
+  .cd-replace__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .cd-stage__note {
+    text-align: left;
+  }
+
+  .cd-stagebar__tools {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  .cd-pads {
+    gap: 6px;
+  }
+
+  .cd-pad {
+    min-height: 76px;
+    justify-items: center;
+    padding: 10px 6px;
+    text-align: center;
+  }
+
+  .cd-pad__top {
+    width: 100%;
+  }
+
+  .cd-pad__name {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  .cd-pad__sub,
+  .cd-drawer__bar small {
+    display: none;
+  }
+
+  .cd-drawer__bar {
+    padding: 0 16px;
+  }
+
+  .cd-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .qe-menu {
+    width: min(290px, calc(100vw - 32px));
+  }
+}
+
+@media (max-width: 560px) {
+  .cd-dropzone {
+    padding: 36px 18px 28px;
+  }
+
+  .cd-dropzone__title {
+    font-size: 22px;
+  }
+
+  .cd-dropzone__actions > * {
+    flex: 1 1 100%;
+  }
+
+  .qe-transport__view {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .qe-transport__view .qe-zoom {
+    flex: 1;
+  }
+
+  .qe-lanes {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .qe-lanes__head {
+    padding: 0 8px;
+  }
+
+  .qe-clip-tools__group .qe-fader {
+    width: 100%;
+  }
+}
+
+/* A phone: Clip ready in two even columns under its count, no joining lines.
+   The Play row keeps one line: a smaller time, the toggle's words alone. */
+@media (max-width: 430px) {
+  .cd-time {
+    font-size: 24px;
+  }
+
+  .cd-time > span {
+    font-size: 13px;
+  }
+
+  .cd-transport__fx .cd-ico {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .cd-export__main {
+    padding-left: 12px;
+  }
+
+  /* "Sample" says it on a phone, leaving the file name more room. */
+  .cd-badge__more {
+    display: none;
+  }
+
+  .cd-export__main .cd-ico {
+    display: none;
+  }
+}
+
+/* The bar's four parts just fit a 360 px phone with tighter gaps. */
+@media (max-width: 374px) {
+  .cd-top {
+    gap: 4px;
+    padding-inline: 12px;
+  }
+}
+
+/* Narrower still, the toggle has no room left: Pro stays on the drawer's bar
+   under the deck, as it is at every width. */
+@media (max-width: 359px) {
+  .cd-top {
+    grid-template-areas: 'brand history export';
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    padding-inline: 16px;
+  }
+
+  .cd-mode-toggle {
+    display: none;
+  }
+
+  /* No room beside the time: the toggle takes a line of its own. */
+  .cd-transport__fx {
+    flex: 1 0 100%;
+  }
+
+  /* Tighter gaps leave the file name room for its first letter and its whole extension. */
+  .cd-stagebar {
+    column-gap: 8px;
+  }
+
+  .cd-file {
+    gap: 8px;
+  }
+}
+
+/* Fingers need bigger targets than a pointer; phone widths get them either way. */
+/* Touch screens zoom into any field set under 16px. */
+@media (pointer: coarse), (max-width: 560px) {
+  .qe-select,
+  .qe-input {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse), (max-width: 560px) {
+  .qe-btn,
+  .qe-select,
+  .qe-input,
+  .cd-btn,
+  .cd-btn--small,
+  .cd-word,
+  .cd-seg button,
+  .cd-mode button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .cd-btn--icon {
+    width: 44px;
+  }
+
+  .cd-swatches {
+    grid-template-columns: repeat(6, 44px);
+    gap: 2px;
+  }
+
+  .cd-swatch {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cd-swatch::before {
+    width: 26px;
+    height: 26px;
+  }
+
+  .cd-btn--main {
+    --h: 44px;
+  }
+
+  .cd-btn--main.cd-btn--big {
+    --h: 48px;
+  }
+
+  .qe-seg {
+    height: 44px;
+  }
+
+  .cd-sparks {
+    --cd-spark-h: 44px;
+    position: relative;
+    inset: auto;
+    height: calc(var(--cd-spark-h) + 10px);
+    border-top: 1px solid var(--qe-hair);
+    pointer-events: auto;
+  }
+
+  .cd-sparks:has(.cd-spark[data-row='1']) {
+    height: calc(var(--cd-spark-h) * 2 + 16px);
+  }
+
+  .cd-spark {
+    top: 5px;
+    bottom: auto;
+  }
+
+  .cd-spark[data-row='1'] {
+    top: calc(var(--cd-spark-h) + 11px);
+    bottom: auto;
+  }
+
+  .cd-spark button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .cd-pad__top kbd,
+  .cd-drawer__bar kbd {
+    display: none;
+  }
+
+  .cd-linkish {
+    min-height: 44px;
+  }
+
+  .qe-crop-handle {
+    width: 26px;
+    height: 26px;
+    right: -13px;
+    bottom: -13px;
+  }
+
+  .qe-clip__edge {
+    width: 18px;
+  }
+}
+
+/* Six 44 px chips need 274 px: the smallest phones take them in two rows. */
+@media (max-width: 359px) {
+  .cd-swatches {
+    grid-template-columns: repeat(3, 44px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qe-shell *,
+  .qe-shell *::before,
+  .qe-shell *::after,
+  .cd-done,
+  .cd-done *,
+  .cd-done *::before,
+  .cd-done *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .qe-clip[data-dragging='true'],
+  .qe-item[data-dragging='true'],
+  .cd-pad[data-hit='true'],
+  .cd-pad:active {
+    transform: none;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

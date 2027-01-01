@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentsnip Desktop</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+<link rel="stylesheet" href="folders.css">
+<script src="folders.js" defer></script>
+<script src="library.js" defer></script>
+<script src="footage.js" defer></script>
+<script src="convert.js" defer></script>
+</head>
+<body data-screen="start">
+<svg class="sprite" aria-hidden="true" focusable="false">
+ <symbol id="mark" viewBox="0 0 98 98"><path fill="currentColor" fill-rule="evenodd" d="M13 34L3 17Q0 7 12 10L38 19L55 6Q63 1 65 12L66 22Q90 24 93 45Q98 68 72 74L74 82Q75 91 62 87L46 78L34 78L21 89Q11 96 12 84L14 73Q2 68 3 54Q3 42 13 34ZM44 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z M64 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z"/></symbol>
+ <symbol id="i-play" viewBox="0 0 16 16"><path fill="currentColor" d="M4.5 2.9v10.2a.8.8 0 0 0 1.2.7l8.2-5.1a.8.8 0 0 0 0-1.4L5.7 2.2a.8.8 0 0 0-1.2.7Z"/></symbol>
+ <symbol id="i-pause" viewBox="0 0 16 16"><path fill="currentColor" d="M4 2.5h2.6v11H4zM9.4 2.5H12v11H9.4z"/></symbol>
+ <symbol id="i-star" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9Z"/></symbol>
+ <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-out" viewBox="0 0 16 16"><path d="M6 4h6v6M11.6 4.4 4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.9 8.3l2.1 2.1 4.1-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 1.9L14.8 13.9H1.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.2v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.7" r=".95" fill="currentColor"/></symbol>
+ <symbol id="i-danger" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.6v4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.2" r=".95" fill="currentColor"/></symbol>
+ <symbol id="i-dots" viewBox="0 0 24 24"><path fill="currentColor" d="M5 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-cut" viewBox="0 0 24 24"><path d="M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM20 4 8.2 15.9M14.5 14.5 20 20M8.2 8.1 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 9.5h16M9 5v4.5M15 5v4.5M10 12.5v4l3.5-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-hand" viewBox="0 0 24 24"><path d="M12 3v12m0-12L7.5 7.5M12 3l4.5 4.5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-minus" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<canvas id="footage" aria-hidden="true"></canvas>
+<header>
+ <img src="icon.svg" width="28" height="28" alt="">
+ <strong class="wordmark">Momentsnip</strong>
+ <span id="local">Desktop</span>
+ <span class="space"></span>
+ <div id="hactions" class="hactions">
+  <button id="shelfOpen" class="outline" aria-haspopup="dialog">Library</button>
+  <button id="home" class="outline" hidden>Home</button>
+  <button id="linkMode" class="outline" hidden>Download from a link</button>
+  <button id="open" class="outline" hidden aria-keyshortcuts="Control+O">Open video…</button>
+  <button id="help" class="outline" aria-keyshortcuts="F1" aria-haspopup="dialog">Help</button>
+ </div>
+</header>
+<main id="main">
+ <section id="welcome" class="start" aria-labelledby="welcomeTitle">
+  <div class="start-heading">
+   <h1 id="welcomeTitle" tabindex="-1">Start a clip</h1>
+   <svg class="watch-cut" viewBox="0 0 180 94" aria-hidden="true" focusable="false">
+    <g transform="translate(56 0) scale(.7)">
+     <g class="watch-body">
+      <path fill="currentColor" d="M13 34L3 17Q0 7 12 10L38 19L55 6Q63 1 65 12L66 22Q90 24 93 45Q98 68 72 74L74 82Q75 91 62 87L46 78L34 78L21 89Q11 96 12 84L14 73Q2 68 3 54Q3 42 13 34Z"/>
+      <path class="watch-eyes" d="M44 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z M64 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z"/>
+     </g>
+    </g>
+    <path d="M4 78H176" fill="none" stroke="var(--ms-edge)" stroke-linecap="round" stroke-width="4"/>
+    <g class="watch-range" fill="var(--ms-lime)">
+     <rect x="49" y="75" width="82" height="6"/>
+     <rect x="44" y="67" width="10" height="22" rx="5"/><rect x="126" y="67" width="10" height="22" rx="5"/>
+    </g>
+   </svg>
+  </div>
+  <button id="resume" class="outline" hidden><span>Resume trim</span><b id="resumeName"></b></button>
+  <div class="stub">
+   <div id="setup" class="setup" hidden>
+    <h2 id="setupTitle" tabindex="-1">Finish setting up</h2>
+    <p>Momentsnip uses three free tools on this computer: FFmpeg opens and saves video, and yt-dlp and Node.js download from links.</p>
+    <div id="tools">
+     <ul class="checks">
+      <li id="ffmpegRow"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span class="tool">FFmpeg</span><span id="ffmpegState">Not found</span></li>
+      <li id="ytdlpRow"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span class="tool">yt-dlp</span><span id="ytdlpState">Not found</span></li>
+      <li id="nodeRow"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span class="tool">Node.js</span><span id="nodeState">Not found</span></li>
+     </ul>
+     <div class="getTools">
+      <button type="button" id="getTools" class="paper" aria-describedby="toolsFine">Set up</button>
+      <button type="button" id="stopTools" class="outline" hidden>Cancel</button>
+      <p id="toolsStep" class="note" hidden></p>
+      <progress id="toolsMeter" max="1" value="0" aria-label="Setting up" hidden></progress>
+     </div>
+     <p id="toolsFine" class="fine"></p>
+     <p id="toolsError" class="notice danger" role="alert" hidden></p>
+     <details>
+      <summary>Set up by hand</summary>
+      <ol>
+       <li>Install FFmpeg 9.0 or later for Windows, with ffmpeg and ffprobe, and add its folder to your PATH.</li>
+       <li>Put yt-dlp.exe 2026.12.12 or later in the Momentsnip Tools folder.</li>
+       <li>Install Node.js 22 or later.</li>
+       <li>Reopen Momentsnip, so it sees the new PATH.</li>
+      </ol>
+      <div class="recheck"><button type="button" id="revealTools" class="outline small">Show Tools folder</button><button type="button" id="recheck" class="outline small">Check again</button></div>
+     </details>
+    </div>
+   </div>
+   <form id="startForm" novalidate hidden>
+    <label for="startUrl">Paste a link to a public video</label>
+    <div class="linkrow">
+     <span class="pastebox"><input id="startUrl" type="url" spellcheck="false" autocomplete="off" maxlength="2048" aria-describedby="startAsk" placeholder="https://"><button type="button" class="paste" data-for="startUrl">Paste</button></span>
+     <button id="linkStart" class="paper">Continue</button>
+    </div>
+    <p id="startAsk" class="fine">YouTube works best. Twitch, X, Instagram, TikTok and Reddit are experimental. Pasting a link asks that site for the title and sizes.</p>
+   </form>
+   <div class="tear" aria-hidden="true"></div>
+   <div class="ways">
+    <button id="browse" class="outline" aria-keyshortcuts="Control+O"><svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><path d="m10 10 5 3-5 3Z"/></svg><span><strong>Open video…</strong><small>Trim a file or a clip saved in Chrome.</small></span></button>
+    <button id="launchEditor" class="outline"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M3 7h14l-4 7H0zM19 7h13l-4 7h-6l-3 12h-8l3-11z"/></svg><span><strong>Open Tiltup</strong><small>Frame a video, add captions and export.</small></span></button>
+   </div>
+   <p id="startFine" class="fine">MP4, MOV, MKV and AVI, with iPhone HEVC and HDR · WebM up to 128 MB</p>
+   <div id="startAlert" class="alert" role="alert"></div>
+  </div>
+  <div id="lately" hidden>
+   <h2>Saved lately</h2>
+   <div id="latelyFilm" class="film"></div>
+  </div>
+  <nav class="sites" aria-label="Websites"><button class="text" id="msSite">momentsnip.com<svg class="out" aria-hidden="true"><use href="#i-out"/></svg></button><button class="text" id="tuSite">tiltup.app<svg class="out" aria-hidden="true"><use href="#i-out"/></svg></button></nav>
+ </section>
+
+ <section id="online" class="ticket link" hidden aria-labelledby="onlineTitle">
+  <div class="band">
+   <svg class="markglyph" aria-hidden="true" focusable="false"><use href="#mark"/></svg>
+   <h1 id="onlineTitle" tabindex="-1">Download from a link</h1>
+  </div>
+  <form id="linkForm" class="body" novalidate>
+   <div class="intro">
+    <p id="fromChrome" class="fromchrome" hidden><span class="chip">Selection received</span><span>Check the link and times before saving.</span></p>
+    <p class="lede">Only save videos you have permission to download.</p>
+    <p class="fine" id="linkSupport">YouTube videos and Shorts are supported. Twitch, X, Instagram, TikTok and Reddit are experimental.</p>
+    <button type="button" hidden id="openRecording" class="outline">Open a clip saved in Chrome…</button>
+   </div>
+   <div id="linkSetup" class="setup" hidden>
+    <h2 id="linkSetupTitle" tabindex="-1">Set up link downloads</h2>
+    <p>Link downloads use yt-dlp and Node.js on this computer.</p>
+   </div>
+   <div class="field">
+    <label for="url">Video link</label>
+    <span class="pastebox"><input id="url" type="url" spellcheck="false" autocomplete="off" maxlength="2048" aria-describedby="linkSupport" placeholder="https://www.youtube.com/watch?v=…"><button type="button" class="paste" data-for="url">Paste</button></span>
+    <p id="urlError" class="notice danger" hidden></p>
+   </div>
+   <div id="linkFound" class="found" hidden>
+    <div class="foundCard">
+     <div class="walk" aria-hidden="true"><span class="walker"><svg class="" viewBox="0 0 98 98"><path fill="currentColor" d="M13 34L3 17Q0 7 12 10L38 19L55 6Q63 1 65 12L66 22Q90 24 93 45Q98 68 72 74L74 82Q75 91 62 87L46 78L34 78L21 89Q11 96 12 84L14 73Q2 68 3 54Q3 42 13 34Z"/><path class="paleyes" d="M44 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z M64 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z"/></svg></span></div>
+     <p id="foundTitle" class="savedname"></p>
+     <p id="foundDetail" class="detail"></p>
+    </div>
+    <p id="foundNote" class="notice warn" hidden></p>
+   </div>
+   <div id="linkNext" class="next" hidden>
+    <button type="button" id="nextFile" class="outline">Open a saved copy instead…</button>
+   </div>
+   <fieldset id="want">
+    <legend>What do you want?</legend>
+    <label class="radio"><input type="radio" name="want" value="whole" checked aria-describedby="wholeDesc wholeSize"><span class="rt">Whole video<small id="wholeSize"></small></span><span class="rd" id="wholeDesc">An MP4 of the full video, up to 1080p.</span></label>
+    <label class="radio"><input type="radio" name="want" value="part" aria-describedby="partDesc partSize"><span class="rt">Part of it<small id="partSize">Up to 60 seconds</small></span><span class="rd" id="partDesc">Choose where it starts and ends.</span></label>
+    <label class="radio"><input type="radio" name="want" value="sound" aria-describedby="soundDesc soundSize"><span class="rt">Sound only<small id="soundSize"></small></span><span class="rd" id="soundDesc">For music, talks and podcasts.</span></label>
+   </fieldset>
+   <div class="check" id="wholeMore">
+    <label><input id="linkSmall" type="checkbox" autocomplete="off" aria-describedby="smallNote">Smaller file</label>
+    <p class="note" id="smallNote">Up to 720p. Less detail, less space.</p>
+   </div>
+   <fieldset id="soundMore" class="kinds" hidden>
+    <legend>File type</legend>
+    <label class="radio"><input type="radio" name="sound" value="sound" checked aria-describedby="soundNote"><span class="rt">M4A</span></label>
+    <label class="radio"><input type="radio" name="sound" value="mp3" aria-describedby="soundNote"><span class="rt">MP3</span></label>
+    <p class="note" id="soundNote">M4A keeps the best quality. Choose MP3 for older players.</p>
+   </fieldset>
+   <div class="times" id="partMore" hidden>
+    <div class="field"><label for="from">Start</label><input id="from" value="00:00.000" autocomplete="off" spellcheck="false" type="text" inputmode="decimal"></div>
+    <div class="field"><label for="to">End</label><input id="to" value="00:10.000" autocomplete="off" spellcheck="false" type="text" inputmode="decimal"></div>
+    <div class="len"><span class="label">Length</span><span id="span">10 seconds</span></div>
+   </div>
+   <p id="linkRangeError" class="notice danger" hidden></p>
+   <div class="check" id="compactBox" hidden>
+    <label><input id="linkCompact" type="checkbox" autocomplete="off" aria-describedby="linkBudget">Compact MP4</label>
+    <p class="note" id="linkBudget">Up to 720p. Lower detail, less space on busy footage.</p>
+   </div>
+   <div class="check" id="linkAutoBox">
+    <label><input id="linkAuto" type="checkbox" autocomplete="off" aria-describedby="linkTiltupNote">Open in Tiltup after saving</label>
+    <p id="linkTiltupNote" class="note">Tiltup is the Momentsnip editor on this computer.</p>
+   </div>
+   <p id="linkPrivacy" class="fine">When you paste a link, yt-dlp asks the site for the title and sizes. Saving gets the video from the site’s media servers. They see your IP address and what you request. Momentsnip doesn’t send your browser login.</p>
+   <div class="linkActions">
+    <div class="savewrap"><button type="submit" class="save primary" id="linkSave" aria-keyshortcuts="Control+S" aria-describedby="linkPrivacy">Download video…</button></div>
+    <button type="button" id="linkFile" class="outline" aria-describedby="linkFileHint" hidden>Open my copy instead…</button>
+    <button type="button" id="linkStop" class="outline" hidden>Cancel</button>
+    <button type="button" id="linkBack" class="outline">Back</button>
+    <progress id="linkMeter" max="1" value="0" aria-label="Download" hidden></progress>
+    <p id="linkBusy" class="note" hidden></p>
+   </div>
+   <p id="linkFileHint" class="note" hidden>Use a matching full video to keep these times.</p>
+   <div id="linkAlert" class="alert" role="alert"></div>
+   <div id="linkDone" class="saved perf" hidden>
+    <p class="savedhead"><svg class="icon ok" aria-hidden="true"><use href="#i-ok"/></svg><span>Saved</span></p>
+    <p id="linkSavedName" class="savedname"></p>
+    <p id="linkSavedDetail" class="detail"></p>
+    <div class="row">
+     <button type="button" id="linkReveal" class="outline">Show in folder</button>
+     <button type="button" id="linkCopyFile" class="outline">Copy file</button>
+     <button type="button" id="linkRemember" class="outline">Add to library</button>
+     <button type="button" id="linkEdit" class="outline" aria-describedby="linkEditLine">Edit in Tiltup</button>
+    </div>
+    <p id="linkEditLine" class="note">Check the cut in your player. Tiltup can reframe it, add captions and export a copy.</p>
+    <p id="linkHandoffNote" class="notice warn" hidden></p>
+   </div>
+  </form>
+ </section>
+
+ <section id="editor" hidden aria-labelledby="file">
+  <div class="source">
+   <h1 id="file"></h1><span id="meta"></span>
+  </div>
+  <div class="desk">
+   <div class="monitor">
+    <div class="screen"><div id="shot" class="shot">
+     <canvas id="frame" width="1280" height="720" role="img" aria-label="Frame preview"></canvas>
+     <video id="film2" playsinline disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true" hidden></video>
+     <img id="gifShot" alt="" hidden>
+     <span id="time" class="chip"></span>
+     <span id="frameNote" class="chip" aria-hidden="true"></span>
+    </div></div>
+    <div class="deck">
+    <div class="timeline" role="group" aria-labelledby="rangeTitle">
+     <div id="findMoment" hidden>
+      <label for="overview">Recording</label>
+      <input type="range" id="overview" step="1000" min="0" max="1000" value="0" aria-label="Move clip through recording">
+      <div class="jump">
+       <input id="jump" type="text" spellcheck="false" autocomplete="off" placeholder="0:00:00" aria-label="Jump to time or timestamped link" aria-describedby="timeHelp">
+       <button type="button" id="jumpApply" class="outline">Take 30 s</button>
+      </div>
+     </div>
+     <div class="playbar">
+      <button id="play" class="outline" aria-keyshortcuts="Space"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Play clip</span></button>
+      <button id="mute" class="text" aria-pressed="false" hidden>Mute</button>
+     </div>
+     <span id="rangeTitle" class="label">Clip range</span>
+     <div class="rangeActions">
+      <button id="zoomRange" class="text" hidden>Full view</button>
+      <button id="reset" class="text">Reset range</button>
+     </div>
+     <div class="track">
+      <div id="rail">
+       <div class="strip" aria-hidden="true">
+        <canvas id="film"></canvas>
+        <div id="selection"></div>
+       </div>
+       <div id="hoverline" aria-hidden="true"></div>
+       <div id="needle" aria-hidden="true"></div>
+       <input id="scrub" type="range" aria-label="Preview position" min="0" max="100" value="0" step="1">
+       <button class="handle" id="left" aria-label="Clip start" role="slider" aria-valuemin="0" title="Drag to move this end. Click to type a time. Arrow keys move 0.1 s, with Shift 1 s, Page Up and Down 10 s."><span class="tag"></span></button>
+       <button class="handle" id="right" aria-label="Clip end" role="slider" aria-valuemin="1" title="Drag to move this end. Click to type a time. Arrow keys move 0.1 s, with Shift 1 s, Page Up and Down 10 s."><span class="tag"></span></button>
+      </div>
+      <canvas id="ruler" aria-hidden="true"></canvas>
+     </div>
+    </div>
+    <div class="fields">
+     <div class="tf"><label for="start">Start</label><input type="text" id="start" spellcheck="false" autocomplete="off" inputmode="decimal" aria-describedby="timeHelp"><button id="markIn" class="outline" aria-keyshortcuts="I">Set start <kbd>I</kbd></button></div>
+     <div class="tf"><label for="end">End</label><input type="text" id="end" spellcheck="false" autocomplete="off" inputmode="decimal" aria-describedby="timeHelp"><button id="markOut" class="outline" aria-keyshortcuts="O">Set end <kbd>O</kbd></button></div>
+    </div>
+    <p id="timeHelp" class="note">Type 95.5 or 1:35.5, or paste a YouTube or Twitch link with a time.</p>
+    <p id="rangeError" class="notice danger" hidden></p>
+    </div>
+   </div>
+   <div class="options">
+    <div class="band" aria-hidden="true"><svg class="markglyph"><use href="#mark"/></svg><strong>Save as</strong></div>
+    <div class="choices">
+    <fieldset id="format">
+     <legend class="sr">Save as</legend>
+     <label><input type="radio" name="format" value="video" checked><span>Video</span></label>
+     <label><input type="radio" name="format" value="gif" aria-describedby="hint"><span>GIF</span></label>
+     <label><input type="radio" name="format" value="sound" aria-describedby="hint"><span>Sound</span></label>
+     <label><input type="radio" name="format" value="picture" aria-describedby="hint"><span>Picture</span></label>
+    </fieldset>
+    <fieldset id="mode">
+     <legend class="sr">Video quality</legend>
+     <label class="radio"><input type="radio" name="mode" value="precise" checked aria-describedby="preciseDesc"><span class="rt">Precise trim<small aria-hidden="true">Full size</small></span><span class="rd" id="preciseDesc">Re-encodes at the original dimensions.</span></label>
+     <label class="radio"><input type="radio" name="mode" value="compact" aria-describedby="compactDesc hint"><span class="rt">Compact MP4<small aria-hidden="true">Up to 720p</small></span><span class="rd" id="compactDesc">Uses a lower bitrate and fits the short edge within 720 pixels.</span></label>
+     <label class="radio"><input type="radio" name="mode" value="copy" aria-describedby="copyDesc hint"><span class="rt">Fast copy<small aria-hidden="true">No re-encode</small></span><span class="rd" id="copyDesc">Can include footage outside your selection.</span></label>
+    </fieldset>
+    <div id="clipMore" class="knobs" role="group" aria-label="More video choices">
+     <label>File size<select id="clipUnder" aria-describedby="hint"><option value="0" selected>Any size</option><option value="50">Under 50 MB</option><option value="25">Under 25 MB</option><option value="10">Under 10 MB</option></select></label>
+     <label>File type<select id="clipType" aria-describedby="hint"><option value="mp4" selected>MP4</option><option value="webm">WebM</option></select></label>
+    </div>
+    <div class="check" id="silentBox"><label><input id="clipSilent" type="checkbox" autocomplete="off">Leave the sound out</label></div>
+    <div id="gifMore" class="knobs" role="group" aria-label="GIF settings" hidden>
+     <label>Size<select id="gifSize"><option value="320">Small, 320 px</option><option value="480" selected>Medium, 480 px</option><option value="640">Large, 640 px</option><option value="800">Extra, 800 px</option></select></label>
+     <label>Motion<select id="gifFps"><option value="10">Light, 10 fps</option><option value="15" selected>Smooth, 15 fps</option><option value="25">Full, 25 fps</option></select></label>
+     <label>Colors<select id="gifQuality"><option value="high">Best, 256</option><option value="medium" selected>Good, 128</option><option value="low">Fewer, 64</option></select></label>
+     <label>Speed<select id="gifSpeed"><option value="50">Half speed</option><option value="100" selected>Normal</option><option value="150">1.5 times</option><option value="200">Twice as fast</option></select></label>
+     <label>Repeat<select id="gifRepeat"><option value="forever" selected>Forever</option><option value="bounce">Back and forth</option><option value="once">Play once</option></select></label>
+     <label>File size<select id="gifFit"><option value="0" selected>Any size</option><option value="15">Under 15 MB</option><option value="10">Under 10 MB</option><option value="5">Under 5 MB</option></select></label>
+     <button id="gifPreview" class="outline" aria-describedby="hint">Preview GIF</button>
+    </div>
+    <fieldset id="soundKind" class="kinds" hidden>
+     <legend class="sr">Sound file type</legend>
+     <label class="radio"><input type="radio" name="soundKind" value="m4a" checked><span class="rt">M4A<small aria-hidden="true">Small file</small></span></label>
+     <label class="radio"><input type="radio" name="soundKind" value="mp3"><span class="rt">MP3<small aria-hidden="true">Plays anywhere</small></span></label>
+     <label class="radio"><input type="radio" name="soundKind" value="wav"><span class="rt">WAV<small aria-hidden="true">For editing</small></span></label>
+     <label class="radio"><input type="radio" name="soundKind" value="flac"><span class="rt">FLAC<small aria-hidden="true">Full quality</small></span></label>
+    </fieldset>
+    <fieldset id="pictureKind" class="kinds" hidden>
+     <legend class="sr">Picture file type</legend>
+     <label class="radio"><input type="radio" name="pictureKind" value="png" checked><span class="rt">PNG<small aria-hidden="true">Full detail</small></span></label>
+     <label class="radio"><input type="radio" name="pictureKind" value="jpg"><span class="rt">JPG<small aria-hidden="true">Smaller file</small></span></label>
+     <label class="radio"><input type="radio" name="pictureKind" value="webp"><span class="rt">WebP<small aria-hidden="true">Smallest file</small></span></label>
+    </fieldset>
+    <p id="hint" class="hint">Your original file isn’t changed.</p>
+    <div class="check" id="autoBox">
+     <label><input id="autoTiltup" type="checkbox" autocomplete="off" aria-describedby="tiltupNote">Open in Tiltup after saving</label>
+     <p id="tiltupNote" class="note">On this computer</p>
+    </div>
+    <div id="editorAlert" class="alert" role="alert"></div>
+    <div id="result" class="saved perf" hidden>
+     <p class="savedhead"><svg class="icon ok" aria-hidden="true"><use href="#i-ok"/></svg><span>Saved</span></p>
+     <p id="savedName" class="savedname"></p>
+     <p id="savedDetail" class="detail"></p>
+     <p id="savedWarn" class="notice warn" hidden><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span>This file may contain earlier footage. Use Precise trim before sharing private material.</span></p>
+     <div class="row">
+      <button id="show" class="outline">Show in folder</button>
+      <button id="copyFile" class="outline">Copy file</button>
+      <button id="remember" class="outline">Add to library</button>
+      <button id="editTiltup" class="outline" aria-describedby="editLine">Edit in Tiltup</button>
+     </div>
+     <p id="editLine" class="note">Check the cut in your player. Tiltup can reframe it, add captions and export a copy.</p>
+     <p id="handoffNote" class="notice warn" hidden></p>
+    </div>
+    </div>
+    <div class="actionbar">
+     <div class="len"><span class="label" id="lengthLabel">Length</span><span id="length"></span></div>
+     <div class="savewrap">
+      <button id="save" class="save primary" aria-keyshortcuts="Control+S">Save clip…</button>
+      <progress hidden id="progress" max="1" value="0" aria-label="Saving clip"></progress>
+     </div>
+     <button id="stop" class="outline" hidden>Cancel</button>
+    </div>
+   </div>
+  </div>
+ </section>
+</main>
+<footer>
+ <svg id="statusIcon" class="icon" aria-hidden="true" hidden><use href="#i-ok"/></svg>
+ <span id="status" role="status" aria-atomic="true">Link saves contact the video site. Files stay local.</span>
+ <button id="openStop" class="outline small" hidden>Cancel</button>
+ <span id="sceneTools"><button id="hideClips" class="text" hidden>Hide my clips</button><button id="pauseScene" class="text">Pause motion</button></span>
+</footer>
+<div id="dropTicket" aria-hidden="true" hidden><div><svg class="" viewBox="0 0 98 98"><path fill="currentColor" d="M13 34L3 17Q0 7 12 10L38 19L55 6Q63 1 65 12L66 22Q90 24 93 45Q98 68 72 74L74 82Q75 91 62 87L46 78L34 78L21 89Q11 96 12 84L14 73Q2 68 3 54Q3 42 13 34Z"/><path class="paleyes" d="M44 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z M64 44a5 5 0 0 1 10 0v7a5 5 0 0 1-10 0z"/></svg><strong>Drop the link here</strong></div></div>
+
+<dialog id="shelf" aria-labelledby="shelfTitle" aria-describedby="localNote">
+ <div class="sheethead">
+  <svg class="markglyph" aria-hidden="true" focusable="false"><use href="#mark"/></svg>
+  <h2 id="shelfTitle">Clip library</h2>
+  <button id="shelfSamples" class="outline" hidden>Samples</button>
+  <button id="shelfAdd" class="outline">Add files…</button>
+  <button id="shelfHelp" class="outline" aria-haspopup="dialog" aria-keyshortcuts="F1">Help</button>
+  <button id="shelfClose" class="outline">Close</button>
+ </div>
+ <div class="ms-library">
+ <div class="shelfRail">
+  <div id="shelfFolders"></div>
+  <div class="shelfFoot">
+   <label id="shelfAutoLabel"><input type="checkbox" id="shelfAuto"> Add new saves here</label>
+   <p id="localNote">Files stay in their folders. Removing a clip here keeps the original.</p>
+  </div>
+ </div>
+ <div class="ms-content">
+ <div id="shelfBar">
+ <div id="shelfTools" hidden>
+  <label class="sr" id="shelfLabel" for="shelfSearch">Find by filename</label>
+  <input type="search" id="shelfSearch" placeholder="Find by filename" autocomplete="off" spellcheck="false" maxlength="220">
+  <label class="sr" for="shelfType">Filter clips</label>
+  <select id="shelfType">
+   <option value="">Everything</option>
+   <option value="favorite">Favorites</option>
+   <option value="gif">GIFs</option>
+   <option value="video">Videos</option>
+   <option value="sound">Sound</option>
+   <option value="portrait">Portrait</option>
+   <option value="landscape">Landscape</option>
+   <option value="square">Square</option>
+   <option value="short">Up to 1 minute</option>
+   <option value="large">Over 128 MB</option>
+   <option value="offline">Missing or changed</option>
+  </select>
+  <label class="sr" for="shelfSort">Sort clips</label>
+  <select id="shelfSort">
+   <option value="date">Newest first</option>
+   <option value="name">Name A–Z</option>
+   <option value="length">Shortest first</option>
+   <option value="size">Largest first</option>
+  </select>
+  <fieldset id="shelfSizes">
+   <legend class="sr">Picture size</legend>
+   <label title="Small pictures"><input type="radio" name="shelfSize" value="small" class="sr"><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M2 2h4v4H2zM7 2h4v4H7zM12 2h4v4h-4zM2 7h4v4H2zM7 7h4v4H7zM12 7h4v4h-4zM2 12h4v4H2zM7 12h4v4H7zM12 12h4v4h-4z"/></svg><span class="sr">Small</span></label>
+   <label title="Medium pictures"><input type="radio" name="shelfSize" value="medium" class="sr" checked><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M2 2h6.5v6.5H2zM9.5 2H16v6.5H9.5zM2 9.5h6.5V16H2zM9.5 9.5H16V16H9.5z"/></svg><span class="sr">Medium</span></label>
+   <label title="Large pictures"><input type="radio" name="shelfSize" value="large" class="sr"><svg viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M2 2h14v14H2z"/></svg><span class="sr">Large</span></label>
+  </fieldset>
+ </div>
+ <div class="shelfLine"><span id="shelfCount"></span><p id="shelfStatus" role="status" aria-atomic="true"></p><button id="shelfUndo" class="outline" aria-keyshortcuts="Control+Z" title="Undo (Ctrl+Z)" hidden>Undo</button></div>
+ </div>
+ <div id="assistantBox" hidden>
+  <p id="offerNote"></p>
+  <div class="row">
+   <button class="outline" id="offerConfirm">Offer for 10 minutes</button>
+   <button class="outline" id="offerCheck" hidden>Check for request</button>
+   <button class="outline" id="offerEnd">Cancel</button>
+  </div>
+ </div>
+ <div id="shelfBulk" class="ms-bulk" hidden></div>
+ <ul id="shelfFiles" aria-label="Saved clips"></ul>
+ <button class="outline" id="shelfMore" hidden>Show more</button>
+ <div id="shelfEmpty" hidden>
+  <svg aria-hidden="true" focusable="false"><use href="#mark"/></svg>
+  <h3 id="shelfEmptyTitle"></h3>
+  <p id="shelfEmptyText"></p>
+  <button id="shelfEmptyGo" class="shelfPaper"></button>
+ </div>
+ <p id="shelfKeys" hidden>Drag clips onto a folder, or drag a box around several. With a clip’s checkbox focused: arrow keys move, <kbd>Space</kbd> selects, <kbd>Shift</kbd> with an arrow selects a run, <kbd>P</kbd> plays, <kbd>E</kbd> edits, <kbd>F2</kbd> renames, <kbd>F</kbd> favorites, <kbd>M</kbd> files, <kbd>Delete</kbd> removes, <kbd>Ctrl</kbd> <kbd>Z</kbd> undoes.</p>
+ </div></div>
+ <div id="shelfMenu" popover="auto" role="menu"></div>
+ <div id="shelfDrop" aria-hidden="true" hidden><strong></strong></div>
+</dialog>
+
+<dialog id="viewer" aria-labelledby="viewerName">
+ <canvas id="viewerBack" width="320" height="180" aria-hidden="true"></canvas>
+ <div class="viewerHead">
+  <h2 id="viewerName"></h2>
+  <span id="viewerInfo"></span>
+  <button id="viewerClose" class="outline">Close</button>
+ </div>
+ <div class="viewerStage">
+  <button id="viewerPrev" class="outline" aria-label="Previous clip" title="Previous clip (Page Up)"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+  <div id="viewerPicture">
+   <video id="viewerVideo" aria-label="Saved clip" controls playsinline disablepictureinpicture controlslist="nodownload noremoteplayback nofullscreen"></video>
+   <img id="viewerGif" alt="" hidden>
+  </div>
+  <button id="viewerNext" class="outline" aria-label="Next clip" title="Next clip (Page Down)"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
+ </div>
+ <div class="viewerFoot">
+  <p id="viewerNote" role="status"></p>
+  <div id="viewerActions"></div>
+ </div>
+</dialog>
+
+<dialog id="closing" aria-labelledby="closingTitle" aria-describedby="closingText">
+ <h2 id="closingTitle">Momentsnip is still working</h2>
+ <p id="closingText">Closing now stops it. Nothing unfinished is kept.</p>
+ <div class="row">
+  <button type="button" id="keepOpen" class="paper">Keep working</button>
+  <button type="button" id="closeNow" class="outline">Stop and close</button>
+ </div>
+</dialog>
+
+<dialog id="helpSheet" aria-labelledby="helpTitle">
+ <div class="sheethead"><h2 id="helpTitle">Help</h2><button id="helpClose" class="outline small">Close</button></div>
+ <h3>Keyboard</h3>
+ <table class="keys">
+  <tbody>
+   <tr><th scope="row"><kbd>Ctrl</kbd> + <kbd>O</kbd></th><td>Open a video</td></tr>
+   <tr><th scope="row"><kbd>Ctrl</kbd> + <kbd>S</kbd></th><td>Save the clip or start the download</td></tr>
+   <tr><th scope="row"><kbd>Space</kbd></th><td>Play or pause the clip</td></tr>
+   <tr><th scope="row"><kbd>I</kbd> / <kbd>O</kbd></th><td>Set the start or end at the preview position</td></tr>
+   <tr><th scope="row"><kbd>Left</kbd> / <kbd>Right</kbd></th><td>Move the preview position or a clip handle by 0.1 s</td></tr>
+   <tr><th scope="row"><kbd>Shift</kbd> + arrow</th><td>Move by 1 s</td></tr>
+   <tr><th scope="row"><kbd>Alt</kbd> + arrow</th><td>Move by 1 ms</td></tr>
+   <tr><th scope="row"><kbd>Page Up</kbd> / <kbd>Page Down</kbd></th><td>Move by 10 s</td></tr>
+   <tr><th scope="row"><kbd>Home</kbd> / <kbd>End</kbd></th><td>Go to the start or end of the video</td></tr>
+   <tr><th scope="row"><kbd>Enter</kbd></th><td>Apply a typed time, or save from the link form</td></tr>
+   <tr><th scope="row"><kbd>Esc</kbd></th><td>Leave the link form, or close this help</td></tr>
+   <tr><th scope="row"><kbd>F1</kbd></th><td>Show this help</td></tr>
+  </tbody>
+ </table>
+ <h3>Your first clip</h3>
+ <p>Open a video, choose a short section, then save it. Use Show in folder to check the file or Edit in Tiltup to reframe it. For a clip you already saved in Chrome, open the file and start at zero.</p>
+ <h3>Setting up</h3>
+ <p id="helpDownloader">Momentsnip uses FFmpeg on this computer to open and save video. Links also need yt-dlp and Node.js. Set up downloads the ones you don’t have from their own release pages on GitHub and nodejs.org, checks each file against its published fingerprint, and puts it in the Momentsnip Tools folder. You can delete that folder at any time.</p>
+ <div id="downloader" class="downloader" hidden>
+  <p id="dlState"></p>
+  <p class="fine" id="dlFine">Sites change, and a newer yt-dlp can fix links that stopped working. Checking asks GitHub, which sees your IP address. Momentsnip uses the newer one only if it matches the fingerprint the yt-dlp project published, and keeps the one you have.</p>
+  <div class="getTools">
+   <button type="button" id="dlCheck" class="outline" aria-describedby="dlFine">Check for a newer version</button>
+   <button type="button" id="dlBack" class="outline" hidden>Go back to the earlier one</button>
+   <button type="button" id="dlStop" class="outline" hidden>Cancel</button>
+   <p id="dlStep" class="note" hidden></p>
+   <progress id="dlMeter" max="1" value="0" aria-label="Getting a newer yt-dlp" hidden></progress>
+  </div>
+  <p id="dlResult" role="status"></p>
+ </div>
+ <p>You can also install them yourself. FFmpeg 9.0 or later and Node.js 22 or later are found through your PATH. Put yt-dlp.exe 2026.12.12 or later in the Tools folder.</p>
+ <h3>Download from a link</h3>
+ <p>Paste the link to one public video. You can press Ctrl + V anywhere on the start screen, or drag a link in from your browser. Choose the whole video, a part of up to 60 seconds, or only the sound as M4A or MP3. Whole videos save as MP4 at up to 1080p. If the site has no H.264 copy, Momentsnip converts it, which takes longer. Videos that need a sign-in, live streams and protected videos can’t be saved.</p>
+ <p>Large files come over up to four connections at once, which can be faster. If a site refuses that, Momentsnip carries on with one.</p>
+ <h3>Long recordings and smaller files</h3>
+ <p>For recordings of 10 minutes or more, enter a time or paste a timed Twitch link beside Take 30 s. Full view shows the recording. Zoom to clip brings the start and end back into reach.</p>
+ <p>Use Precise trim for full dimensions. Compact MP4 makes a new file at up to 720p with less detail. For large videos in your library, choose Trim smaller. Clips of any size can open in Tiltup. Check the range before saving.</p>
+ <p>To send a clip where there’s a limit, choose Under 10, 25 or 50 MB for File size. Momentsnip makes the picture smaller only when it has to, and says so before you save. Leave the sound out saves a silent video.</p>
+ <p>WebM is for websites and apps that ask for it. It takes longer to save, and it doesn’t join the library or open in Tiltup.</p>
+ <h3>iPhone, MKV and AVI videos</h3>
+ <p>Open them like any other video. Saving makes a standard MP4 that plays anywhere, unless you choose WebM, and HDR becomes standard color. Play clip can take a moment to get ready, and long selections play in parts. Fast copy works for MP4, MOV and MKV when the video is H.264 with AAC sound.</p>
+ <h3>GIFs, sound and pictures</h3>
+ <p>Open a video, choose a section, then choose GIF, Sound or Picture under Save as. Select the whole video to convert all of it to sound.</p>
+ <p>A GIF is silent and plays for up to 30 seconds, or 10 seconds each way for Back and forth. Choose its size, motion, colors, speed and how it repeats. Under 5, 10 or 15 MB makes the picture smaller until the file fits. Preview GIF shows the real result before you save it.</p>
+ <p>Sound saves the section. Choose M4A for a small file, MP3 for any player, WAV for editing software, or FLAC to lose nothing. Picture saves the frame on screen at full size as PNG, JPG or WebP. To reframe a video or add captions, use Tiltup.</p>
+ <h3>Finish it in Tiltup</h3>
+ <p>Choose Edit in Tiltup on a saved clip, or Open Tiltup on the start screen. Finished videos go to your downloads folder and into the library, and your edits wait in Tiltup until you come back. Momentsnip never replaces an edit you have open.</p>
+ <p>Tiltup can write captions from speech in English. It asks first, then downloads a 79 MB speech model from huggingface.co, which sees your IP address. Your video stays on this computer.</p>
+ <h3>Library</h3>
+ <p>Drag clips onto a folder to file them, or drop them on New folder to start one. A clip can belong to several folders without taking up extra space. Hold Shift to move it out of the open folder instead. Drag a folder onto another to nest it. Unfiled shows what’s left. Without a mouse, select clips and choose Add to folder, or choose Edit folder.</p>
+ <p>To select several clips, use their checkboxes, hold Shift for a run, or drag a box over empty space. Right-click a clip, or use its dots, for everything you can do with it. Rename changes the file’s own name. Remove from library takes a clip off the list and leaves the file. Undo, or Ctrl+Z, takes back your last change.</p>
+ <p>Drop MP4, M4A, MP3, WAV or FLAC files from File Explorer into the library to add them, or onto a folder to file them too. Drop one video on the start screen to trim it.</p>
+ <p>Videos, sound and GIFs you save in Desktop appear in the library. Pictures and WebM videos don’t. To stop that, turn off Add new saves here. Choose Library → Add files for clips you saved in Chrome. The library remembers file locations on this computer. It never scans your folders. Choose a picture to play the clip, or rest the pointer on it for a silent preview. Filter by shape, length, favorites or missing files. Trim reopens a video in Momentsnip.</p>
+ <p>With the optional sample pack, choose Library → Samples to copy a GIF or edit a video. Add to library keeps a reference to that file. Keep the Samples folder in place. Credits are in Samples/media/NOTICE.txt.</p>
+ <p>Copy file lets you paste one file, or all the ones you selected, into File Explorer or an app that accepts files. Windows and the receiving app may retain clipboard contents.</p>
+ <h3>Assistant access</h3>
+ <p>The optional local MCP companion can see the duration and dimensions of one offered video. It can ask to open it in Tiltup. Check the request here to review it. Closing the library ends the offer.</p>
+ <h3>Your clips on the start screen</h3>
+ <p>Saved lately shows your five newest clips. Choose Hide my clips at the foot of the window before you share your screen. Pause motion holds the background still. Momentsnip remembers both.</p>
+ <h3>Privacy</h3>
+ <p>Videos you open stay on this computer.</p>
+ <p>When you paste a link, yt-dlp asks the site for the title, length and sizes. When you save, it gets the video from the site’s media servers. They see your IP address and what you request. Momentsnip doesn’t send your browser login.</p>
+ <p>Only save videos you have permission to download.</p>
+ <h3>License</h3>
+ <p>Momentsnip Desktop and Tiltup are free software under the GNU AGPL, version 3 or later, and come with no warranty. The terms are in LICENSE.txt, and the licenses of the software they use are in the Notices folder. Both came with the app.</p>
+</dialog>
+</body></html>

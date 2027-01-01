@@ -1,0 +1,47 @@
+Tiltup
+Copyright 2026 The Tiltup contributors
+
+Code
+  Tiltup's code, including the Studio, the optional server and the Desktop
+  app, is free software under the GNU Affero General Public License,
+  version 3 or (at your option) any later version. The full text is in LICENSE.
+  It comes with no warranty.
+
+Templates and sounds
+  To the extent possible under law, the Tiltup contributors have waived all
+  copyright and related rights to the edit templates, looks and formula data,
+  and to the sounds made by this project's own code. They are under CC0 1.0
+  Universal; the text is in backend/assets/licenses/CC0-1.0.txt.
+  This covers:
+    backend/templates/
+    backend/formulas/
+    backend/assets/catalog.v1.json and backend/assets/generated/
+    the template and look data in frontend/src/features/quickEditor/templates.ts
+    the sounds written by frontend/src/features/quickEditor/fx/sounds.ts
+  It also covers the made-up eclipse sample in
+  frontend/src/features/quickEditor/sample/.
+  You can use them in any video or project, with no credit needed.
+
+Name and logo
+  The licences above cover code, templates and sounds. They do not cover the
+  Tiltup name, the slanted T logo, the Momentsnip name or the Momentsnip mark.
+  You may use the names to say truthfully what your work is based on. If you
+  share a changed version, give it its own name and logo so people can tell
+  the two apart.
+
+Other people's work
+  Some parts were made by others and keep their own licences:
+    Geist caption fonts         SIL Open Font License 1.1
+    (the server)                backend/assets/fonts/OFL.txt
+    The editor's caption fonts
+      Archivo, Anton, Baloo 2,  SIL Open Font License 1.1
+      Bangers, Montserrat       frontend/THIRD-PARTY-NOTICES.txt
+      Permanent Marker          Apache-2.0
+                                frontend/THIRD-PARTY-NOTICES.txt
+    Nunito, in the Desktop app  SIL Open Font License 1.1
+                                desktop/OFL-Nunito.txt
+    The Momentsnip mark         comes from the Momentsnip extension, Apache-2.0
+                                desktop/LICENSE-MARK.txt
+    Example photo and video     see frontend/src/beta/MEDIA-NOTICE.txt
+    Packages in the web build   frontend/THIRD-PARTY-NOTICES.txt
+    Packages in Desktop         desktop/Notices/Rust-notices.txt

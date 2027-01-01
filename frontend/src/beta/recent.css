@@ -1,0 +1,73 @@
+.tu-start.tu-library:has(.tu-recent) {
+  grid-template-rows: auto minmax(240px,1fr) auto;
+  max-width: 844px;
+}
+.st-file .tu-projects-link {
+  display: inline-flex; flex: none; align-items: center; min-height: 44px;
+  padding-inline: 9px; border-radius: 10px; font-size: 14px; font-weight: 550;
+  color: #dddde8; text-decoration: none;
+}
+.tu-projects-link:is(:hover, :focus-visible) { background: #ffffff1a; color: white; }
+.tu-projects-link:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+@media(max-width: 540px) {
+  .st-app .st-top .st-file:has(.tu-projects-link) .st-file__name { display: none; }
+  .st-app .st-top .st-file:has(.tu-projects-link) { flex-shrink: 0; gap: 0; }
+  .st-file .tu-projects-link { font-size: 13px; padding-inline: 5px; }
+}
+.st-app[data-has-source=false]:has(.tu-recent) { overflow-y: auto; }
+.tu-recent { min-width: 0; width: 100%; margin: 12px 0; color: #fafaff; text-align: left; }
+.tu-recent-head, .tu-recent li { display: flex; align-items: center; gap: 12px; }
+.tu-recent-head { justify-content: space-between; min-height: 44px; }
+.tu-project-tools { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; margin: 8px 0 12px; }
+.tu-project-tools :is(input, select) {
+  font: inherit; font-size: 15px; color: inherit; color-scheme: dark;
+  border: 1px solid #aaaab9; border-radius: 10px; padding-inline: 11px;
+  background: #10111cde; min-width: 0; min-height: 44px;
+}
+.tu-project-tools option { background: #10111c; }
+.tu-project-tools input::placeholder { color: #d1d2df; }
+.tu-project-tools :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media(max-width: 430px) {
+  .tu-project-tools :is(input,select) { font-size: 16px; padding-inline: 8px; }
+  .tu-project-tools input { width: 100%; }
+}
+@media(max-width: 360px) { .tu-project-tools { grid-template-columns: 1fr; } }
+.tu-recent h2 { margin: 0; font-size: 18px; font-weight: 620; letter-spacing: -.025em; }
+.tu-recent button, .tu-sample {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: none; border: 0; border-radius: 10px; color: inherit;
+  font: inherit; font-weight: 550; font-size: 14px; min-height: 44px;
+  padding-inline: 12px; cursor: pointer;
+}
+.tu-recent button:is(:hover,:focus-visible), .tu-sample:is(:hover,:focus-visible) { background: #ffffff26; }
+.tu-recent button:disabled, .tu-sample:disabled { opacity: .65; cursor: wait; }
+.tu-recent ul { padding: 0 14px 0 20px; margin: 0; background: #10111cde; border: 1px solid #ffffff38; border-radius: 18px; }
+.tu-recent li { padding-block: 14px; }
+.tu-recent li + li { border-top: 1px solid #ffffff30; }
+.tu-entry { flex: 1; min-width: 0; }
+.tu-entry strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; font-weight: 580; }
+.tu-entry small, .tu-recent p { font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.tu-entry small { color: #d1d2df; display: block; margin-top: 4px; }
+.tu-recent p { margin: 10px 3px 0; text-shadow: 0 1px 4px #050611; }
+.tu-recent .tu-relink { color: #15151c; background: #fafaff; padding-inline: 17px; flex: none; }
+.tu-recent .tu-relink:is(:hover,:focus-visible) { background: #dfdfee; }
+.tu-recent .tu-remove { padding: 0; width: 44px; flex: none; }
+.tu-sample { margin-top: 4px; border: 1px solid #ffffff52; background: #10111c9c; padding: 5px 16px 5px 6px; }
+.tu-sample img { width: 53px; height: 32px; object-fit: cover; border-radius: 6px; }
+.tu-sample span { color: #d1d2df; font-size: 12px; }
+.tu-sample:is(:hover,:focus-visible) { background: #202231; }
+.tu-recent button:focus-visible, .tu-sample:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+@media(max-width: 620px) {
+  .tu-start.tu-library:has(.tu-recent) { grid-template-rows: auto minmax(206px,1fr) auto; }
+  .tu-recent { margin: 0; }
+  .tu-recent ul { padding: 0 12px 0 14px; }
+  .tu-recent li { display: grid; grid-template-columns: minmax(0,1fr) 44px; gap: 10px; }
+  .tu-entry { grid-column: 1/-1; }
+  .tu-recent .tu-relink { justify-self: start; }
+  .tu-recent p { font-size: 13px; }
+  .tu-recent-head button { padding: 0 4px; font-size: 13px; }
+}
+@media(forced-colors:active) {
+  .tu-recent ul, .tu-recent button, .tu-sample { border: 1px solid ButtonText; }
+  .tu-recent button:focus-visible, .tu-sample:focus-visible { outline-color: Highlight; }
+}
