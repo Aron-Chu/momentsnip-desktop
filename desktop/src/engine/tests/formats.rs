@@ -285,7 +285,7 @@ const KEPT: &[Kept] = &[
     ),
     kept(
         "av1.mp4",
-        "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p -c:a aac",
+        "-c:v libaom-av1 -usage realtime -cpu-used 8 -threads 4 -pix_fmt yuv420p -c:a aac",
     ),
     kept(
         "ten bit.mp4",
