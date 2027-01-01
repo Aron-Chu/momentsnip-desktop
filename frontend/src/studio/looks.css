@@ -64,33 +64,26 @@
 /* Glass and Bold have a ground worth keeping words off, so everything sits on a panel. */
 :root:is([data-su-look='glass'], [data-su-look='bold']) .su {
   main { padding: 0 8px 8px; }
-  .f-lib, .rail, .stage, .lk-list, .tk-view, .tk-side, .ck-phone, .ck-side, .po-pic, .po-form, .po-when, .lk-main { background: var(--su-p); border-radius: var(--su-rad); box-shadow: var(--su-sheen); }
+  .f-lib, .stage, .tk-view, .tk-side { background: var(--su-p); border-radius: var(--su-rad); box-shadow: var(--su-sheen); }
   .f-lib { border-radius: 22px 22px 0 0; }
   .ed { padding: 0; }
-  .rail { padding: 5px; }
   .stage { padding: 8px 8px 6px; }
-  .tk-one, .chk, .post, .looks { padding: 0; }
-  .looks { gap: 8px; }
-  .lk-list { padding: 14px 16px 16px; }
-  .pair > *, .lk-pic { background: var(--su-r); }
+  .tk-one { padding: 0; }
+  .pair > *, .w-drop { background: var(--su-r); }
   .side > button:hover, .files button:hover:enabled { background: var(--su-r); }
-  .rail button:hover { background: var(--su-r); }
-  .side [aria-pressed='true'], .rail [aria-pressed='true'] { background: var(--su-c); }
+  .side [aria-pressed='true'] { background: var(--su-c); }
 }
 :root[data-su-look='glass'] .su {
-  .panel, .right, .tl, .tabs-m { box-shadow: var(--su-sheen); }
-  .lib-top, .lk-top, .shut, .lk-bar { backdrop-filter: blur(18px); }
-  .lk-top { border-radius: 0 0 14px 14px; }
+  .panel, .right, .tl { box-shadow: var(--su-sheen); }
+  .lib-top, .shut, .lk-bar, .fp-in > header { backdrop-filter: blur(18px); }
   .toast { background: rgb(245 244 247 / .94); backdrop-filter: blur(20px) saturate(1.6); }
   .notes > p, .notes > div { background: rgb(32 31 42 / .92); }
   .notes > [role='alert'] { background: var(--su-alert); }
   /* The bar has no panel, so its words are the brightest ones and its buttons bring their own. */
   > .top { --su-s: var(--su-t); --su-d: var(--su-t); }
-  .places button:hover, .find { background: var(--su-p); }
-  .find:hover, .places [aria-current] { background: linear-gradient(var(--su-c), var(--su-c)) var(--su-p); }
-  .tabs-m { border-radius: 20px 20px 0 0; }
+  .th-top { --su-s: var(--su-t); }
   /* What scrolls under these two has to be gone, not dimmed. */
-  .tk-one, .chk { --su-stuck: #1a1a1d; }
+  .tk-one { --su-stuck: #1a1a1d; }
   .tk-wave i { background: rgb(0 0 0 / .75); }
   .set::backdrop { background: #0b0b0d4d; }
   .set { backdrop-filter: blur(30px) saturate(1.5); box-shadow: var(--su-sheen), 0 30px 70px -10px #000; }
@@ -106,47 +99,37 @@
     --su-t: #0c0a12; --su-s: #2a2436; --su-main: #0c0a12; --su-main-h: #2c2638; --su-main-ink: #fff;
     color: var(--su-t);
     :focus-visible { outline-color: #0c0a12; }
-    .places button:hover:not([aria-current]), .su-ib:hover:enabled { background: #0c0a121f; }
-    .places [aria-current] { background: #0c0a12; color: #fff; svg { color: var(--su-v); } }
-    .find { background: #0c0a1224; color: var(--su-t); &:hover { background: #0c0a123d; } }
-    .find kbd { background: #0c0a12; color: #fff; }
+    :is(.su-ib, .su-tb):hover:enabled, .find:hover { background: #0c0a121f; color: var(--su-t); }
+    .sec { background: var(--su-main); color: var(--su-main-ink); &:hover:not(:disabled) { background: var(--su-main-h); } }
     b { font-stretch: 125%; font-weight: 820; }
   }
 }
+/* This heading has no panel either, so it wears the bar's words. */
+:root[data-su-look='bold'] .su .th-top { --su-t: #0c0a12; --su-s: #2a2436; color: var(--su-t); }
 :root[data-su-look='daylight'] .su {
-  .panel, .right, .tl, .find, .tk-side, .ck-side, .po-form, .po-when, .lk-main { box-shadow: var(--su-sheen); }
-  .side > button:hover, .rail button:hover:not([aria-pressed='true']), .places button:hover:not([aria-current]) { background: #e4e1ea; }
-  .rail [aria-pressed='true'], .places [aria-current] { background: var(--su-p); box-shadow: var(--su-sheen); }
+  .panel, .right, .tl, .tk-side, .w-drop { box-shadow: var(--su-sheen); }
+  .side > button:hover { background: #e4e1ea; }
   .ask-box { background: var(--su-p); box-shadow: 0 0 0 1px var(--su-ring); }
   .toast { box-shadow: 0 10px 26px -8px #16141b80; }
   .set-dots i { background: var(--a-day); }
-  .tabs-m { box-shadow: var(--su-sheen); }
 }
 
 @container app (max-width: 720px) {
   :root:is([data-su-look='glass'], [data-su-look='bold']) .su {
     main { padding: 0 6px 6px; }
     /* On a phone each of these is one page, so it gets one panel. */
-    .tk-one, .chk, .post, .looks { background: var(--su-p); border-radius: var(--su-rad); box-shadow: var(--su-sheen); }
-    .tk-side, .ck-phone, .ck-side, .po-form, .po-when, .lk-main, .lk-list { background: none; box-shadow: none; }
+    .tk-one { background: var(--su-p); border-radius: var(--su-rad); box-shadow: var(--su-sheen); }
+    .tk-side { background: none; box-shadow: none; }
     .tk-view { border-radius: 0; box-shadow: none; background: none; }
     @media (min-height: 640px) { .tk-view { background: var(--su-stuck, var(--su-p)); } }
-    .lk-list { padding: 0; }
     .stage { padding: 6px; }
-    .looks { padding: 12px 12px 0; }
-    .lk-bar { margin-inline: -12px; }
-    .chk { padding: 14px 14px 0; }
-    .post { padding: 14px 14px 20px; }
     .tk-one { padding: 14px 14px 0; }
-    .tk-end, .ck-exp { margin-inline: -14px; padding-inline: 14px; }
+    .tk-end { margin-inline: -14px; padding-inline: 14px; }
     .tk-view { margin-inline: -14px; padding-inline: 14px; }
   }
-  :root[data-su-look='bold'] .su > .top .find { background: none; color: var(--su-t); }
-  :root[data-su-look='glass'] .su { .find { background: none; } .shut { background: var(--su-stick); border-radius: 20px 20px 0 0; } .lk-top { border-radius: 14px; } }
+  :root[data-su-look='glass'] .su { .shut { background: var(--su-stick); border-radius: 20px 20px 0 0; } }
   :root[data-su-look='daylight'] .su {
-    .find { background: none; box-shadow: none; }
-    .tk-side, .ck-side, .po-form, .po-when, .lk-main { box-shadow: none; }
-    .tabs-m [aria-current] { background: var(--su-c); box-shadow: none; }
+    .tk-side { box-shadow: none; }
   }
 }
 
@@ -162,7 +145,7 @@
     color: var(--su-t);
     :focus-visible { outline-color: #fff; }
   }
-  > .top { .places button:hover:not([aria-current]), .find { background: var(--su-p); border-color: transparent; box-shadow: none; } .find:hover { background: var(--su-c); } .places [aria-current] { background: var(--su-c); box-shadow: none; } }
+  > .top .find:hover { background: var(--su-c); }
 }
 :root[data-su-look='bold'] .su:has(> main > .place:not([hidden]) .front-bg) :is(.front, .tk-pick) { --su-main: var(--a-dark); --su-main-h: color-mix(in srgb, var(--a-dark) 70%, #fff); --su-main-ink: #17102b; }
 :root[data-su-look='glass'] .su .f-lib { backdrop-filter: blur(38px) saturate(1.5) brightness(.42); }
@@ -170,7 +153,7 @@
 /* Glass headings are clear until something moves under them. */
 @supports (animation-timeline: scroll()) {
   @media (prefers-reduced-motion: no-preference) {
-    :root[data-su-look='glass']:not([data-motion='less']) .su :is(.shut, .lk-top) { background: none; animation: su-stuck linear both; animation-timeline: scroll(); animation-range: 0 20px; }
+    :root[data-su-look='glass']:not([data-motion='less']) .su .shut { background: none; animation: su-stuck linear both; animation-timeline: scroll(); animation-range: 0 20px; }
     @container app (min-width: 721px) {
       :root[data-su-look='glass']:not([data-motion='less']) .su .lib-top { background: none; animation: su-stuck linear both; animation-timeline: scroll(); animation-range: 0 20px; }
     }
@@ -182,18 +165,15 @@
 @container app (min-width: 721px) {
   :root[data-su-spacing='tight'] .su {
     .top { height: 46px; }
-    .places button, .find { height: 34px; }
     .top .pri { height: 34px; }
     .panel, .right { padding: 12px; }
     .panel { gap: 10px; }
     .lib-top { top: -12px; margin: -12px -12px 0; padding: 12px 12px 8px; }
     .panel .qe-section { padding: 11px 0; &:first-child { padding-top: 0; } }
     .fix { min-height: 40px; padding-block: 5px; }
-    .rail button { padding: 6px 0 5px; }
     .su-tlbar { height: 42px; }
     .side > button:not(.fix) { height: 34px; }
     .cards { grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 14px 12px; }
-    .lkgrid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px 10px; }
     .ck-list li { padding-block: 9px; }
     .set-row { min-height: 50px; }
   }

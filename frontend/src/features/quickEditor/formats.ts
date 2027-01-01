@@ -262,6 +262,11 @@ export function setCardSize(wall: WallState, id: FormatId, value: number): WallS
   return { ...wall, sizes: { ...wall.sizes, [id]: clamp(value, range.min, range.max) } };
 }
 
+const LAYOUT_SLUGS = FORMATS.map((f) => f.slug).join('|');
+const OWN_ENDING = new RegExp(`^(.+?)(?:(?:-(?:${LAYOUT_SLUGS})(?:-captioned)?(?:-small)?|-edit(?:-captioned-small|-captioned|-small))(?: ?\\(\\d+\\))?)+$`);
+/** What the clip is called, without the endings Tiltup gives a video it saved, so opening one again doesn't add them twice. */
+export const clipName = (fileName: string): string => fileName.replace(/\.[^.]+$/, '').replace(OWN_ENDING, '$1');
+
 /** The file name says the format, and says captioned only when captions are burned in. */
 export function exportFileName(sourceBase: string, id: FormatId, captioned: boolean, smaller = false): string {
   return `${sourceBase}-${formatOf(id).slug}${captioned ? '-captioned' : ''}${smaller ? '-small' : ''}.mp4`;

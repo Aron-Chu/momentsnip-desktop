@@ -59,17 +59,21 @@ function errorText(err: unknown): string {
   return String(err);
 }
 
+/** The size at which Chromium won't read a file whole. */
+const WHOLE_FILE_LIMIT = 2 ** 31 - 1;
+
 /**
  * A failed allocation, or a file too big for the browser to read whole (Chromium
  * refuses at 2 GiB with NotReadableError): the browser ran out of room, not of codecs.
+ * A smaller file gets the same NotReadableError when it was changed or moved after it was opened.
  */
-function isSizeError(err: unknown): boolean {
+function isSizeError(err: unknown, size: number): boolean {
   const name = typeof err === 'object' && err !== null ? String((err as { name?: unknown }).name) : '';
-  return name === 'RangeError' || name === 'NotReadableError' || name === 'QuotaExceededError';
+  return name === 'RangeError' || (name === 'NotReadableError' && size >= WHOLE_FILE_LIMIT) || name === 'QuotaExceededError';
 }
 
-function failure(err: unknown, reason?: SourceAudioFailure): SourceAudio {
-  return { kind: 'failed', reason: reason ?? (isSizeError(err) ? 'too-large' : 'unreadable'), detail: errorText(err) };
+function failure(err: unknown, size: number, reason?: SourceAudioFailure): SourceAudio {
+  return { kind: 'failed', reason: reason ?? (isSizeError(err, size) ? 'too-large' : 'unreadable'), detail: errorText(err) };
 }
 
 /** Copies one decoded piece into place; samples before 0 s or past the end are dropped. */
@@ -124,7 +128,7 @@ export async function readSourceAudio(
         return { kind: 'sound', buffer: whole as AudioBuffer };
       } catch (err) {
         if (cancelled(signal)) return { kind: 'cancelled' };
-        return failure(err);
+        return failure(err, file.size);
       }
     }
 
@@ -140,7 +144,7 @@ export async function readSourceAudio(
           target = deps.createBuffer(Math.max(1, Math.ceil(end * rate)), piece.buffer.numberOfChannels, rate);
         } catch (err) {
           // Whatever the browser calls it, a buffer it won't allocate is one too big to hold.
-          return failure(err, 'too-large');
+          return failure(err, file.size, 'too-large');
         }
       }
       place(target, piece);
@@ -158,7 +162,7 @@ export async function readSourceAudio(
     return { kind: 'sound', buffer: target as AudioBuffer };
   } catch (err) {
     if (cancelled(signal)) return { kind: 'cancelled' };
-    return failure(err);
+    return failure(err, file.size);
   } finally {
     opened?.dispose();
   }

@@ -58,6 +58,20 @@ export function heardBack({ id, name }: { id: number | null; name: string }): vo
   finishedAct(id, 'keep').then(() => settle(true), () => settle(false));
 }
 
+/** The name the file has on disk, once Windows says it is there. Null when it isn't, or when nothing was heard in time. */
+export const onDisk = (ms = 120_000): Promise<string | null> => new Promise((done) => {
+  let off = () => {};
+  const timer = setTimeout(() => { off(); done(null); }, ms);
+  const look = () => {
+    if (!landed || landed.state === 'saving') return;
+    clearTimeout(timer);
+    off();
+    done(landed.state === 'saved' ? landed.name : null);
+  };
+  off = landing.watch(look);
+  look();
+});
+
 export async function watchFinished(): Promise<void> {
   const news = new (core().Channel)<{ id: number | null; name: string }>();
   news.onmessage = heardBack;

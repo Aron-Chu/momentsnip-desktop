@@ -15,7 +15,7 @@ import { request } from './request.js';
 import type { Waits, Way } from './grammar.js';
 import { cutAt, withPieces } from './steps.js';
 import { agrees } from './sure.js';
-import { ALL, ASIDE, AT_END, AT_START, atTime, clauses, isPlain, LOUD, plainWords, quoteWords, range, ranges, seconds, spelled } from './words.js';
+import { ALL, ASIDE, AT_END, AT_START, atTime, clauses, isPlain, KEEP_SIDE, LOUD, plainWords, quoteWords, range, ranges, seconds, spelled } from './words.js';
 
 export { clauses };
 export type Found = { silences: SilenceRegion[]; loudest: number | null };
@@ -283,7 +283,7 @@ function frame(ask: Ask): Answer | null {
     const name = FORMATS.find((f) => f.id === id)!.name;
     // Nobody has shown it where the camera is, so “already” has to say which part it means.
     if (formatOfState(state) === id && act === 'camera') return miss(`${corner(state.camRect).replace(/^t/, 'T')} is ${id === 'cam_top' ? 'on top' : id === 'cam_below' ? 'at the bottom' : 'in the corner of the video'} already. If that isn’t the camera, show where it is.`, act);
-    if (formatOfState(state) === id) return miss(id === 'blur' ? 'The whole picture already shows.' : id === 'gameplay' ? 'It already fills the screen.' : 'Your camera is already there.', act);
+    if (formatOfState(state) === id) return miss(id === 'blur' ? `${/\bblur/.test(words) ? 'The background is blurred already. ' : ''}The whole picture already shows.` : id === 'gameplay' ? 'It already fills the screen.' : 'Your camera is already there.', act);
     return did(applyFormat(state, focusCard(wall, id), id), id === 'blur' ? 'Kept the whole picture' : id === 'gameplay' ? 'Filled the screen'
       // Nobody has said where the camera is, so it says which part it took for one.
       : act === 'camera' ? `Put ${corner(state.camRect)} ${id === 'cam_top' ? 'on top' : id === 'cam_below' ? 'at the bottom' : 'in the corner of the video'}` : name, act);
@@ -327,6 +327,19 @@ function frame(ask: Ask): Answer | null {
   if (bars && (off || /\bfill\b|\bwhy\b|\bthere (?:is|are)\b|\bis there\b|\bi (?:see|have|got)\b/.test(words))) {
     const boxed = state.effects.filter((e) => e.fx === 'letterbox');
     return boxed.length ? did({ ...state, effects: state.effects.filter((e) => !boxed.includes(e)) }, 'Removed the cinema bars') : go('gameplay');
+  }
+  // “Crop it to the left” says which part stays. In a shape the whole picture fits, there is nothing to choose.
+  const keep = crop && !not && !off ? KEEP_SIDE.exec(words)?.[1] : undefined;
+  if (keep) {
+    const filled = now === 'gameplay' ? state : applyFormat(state, focusCard(wall, 'gameplay'), 'gameplay');
+    const rect = visibleGameRect(filled, aspect);
+    if (!rect || Math.max(1 - rect.w, 1 - rect.h) < 0.0001) return miss('The whole picture fits this shape, so there’s nothing to crop.');
+    const { axis, value } = gamePan(rect);
+    const mid = /center|centre|middle/.test(keep);
+    if (!mid && (axis === 'x') !== /left|right/.test(keep)) return miss(`This shape can only be cropped to the ${axis === 'x' ? 'left, the middle or the right' : 'top, the middle or the bottom'}.`);
+    const to = mid ? 50 : /left|top/.test(keep) ? 0 : 100;
+    if (now === 'gameplay' && Math.abs(to - value) < 0.5) return miss(`It’s already ${mid ? 'in the middle' : /left|right/.test(keep) ? `on the ${keep}` : `at the ${keep}`}.`);
+    return did(withGamePan(filled, aspect, to), `${now === 'gameplay' ? 'Moved the picture to' : 'Filled the screen with'} ${mid ? 'the middle' : `the ${keep} side`.replace(/(top|bottom) side/, '$1')}`);
   }
   if (whole && !(crop && !not && !off)) return not ? go('gameplay') : go('blur');
   if (crop && !/\b(?:move|shift|nudge|slide|pan) the crop\b/.test(words)) return not || off ? go('blur') : go('gameplay');

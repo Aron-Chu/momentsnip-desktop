@@ -8,6 +8,7 @@ import { outputAtSource, sourceAt, stageClock } from './stageFrame';
 import type { WallState } from './formats';
 import { renderCompositeFrame } from './canvasRenderer';
 import { initialInputs, makeRemix, REMIXES, type Remix, type RemixInputs } from './remix';
+import { SourceVideo } from './SourceVideo';
 import './remix.css';
 import { useTemplateGallery } from './TemplateGallery';
 
@@ -272,7 +273,7 @@ export default function RemixDialog({ templates = false, state, sourceUrl, time,
       <section className="pe-stage" aria-label={templates?'Template preview':'Remix preview'}>
         <div className="pe-labels">{original && <span>Original</span>}{modified && <span>{current.name}</span>}</div>
         <div className="pe-picture" data-pair={view === 'Compare'}>
-          <video ref={video} src={sourceUrl} muted playsInline preload="auto" hidden onError={() => setFailed(true)} />
+          <SourceVideo ref={video} src={sourceUrl} onError={() => setFailed(true)} />
           {original && <canvas ref={comparison} role="img" hidden={failed} aria-label="Original frame" />}
           {modified && <canvas ref={output} role="img" hidden={failed} aria-label={templates?'Template frame':'Remix frame'} />}
           {failed && <span role="alert">Frame unavailable. Try a different time.</span>}

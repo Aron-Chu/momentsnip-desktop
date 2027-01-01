@@ -34,6 +34,9 @@ ShowUninstDetails nevershow
   !macro RegGone
     DeleteINISec "$INSTDIR\..\registry.ini" uninstall
   !macroend
+  !macro PlaceRead var
+    ReadINIStr ${var} "$INSTDIR\..\registry.ini" uninstall InstallLocation
+  !macroend
   !macro HostRead var
     ReadINIStr ${var} "$INSTDIR\..\registry.ini" chrome host
   !macroend
@@ -58,6 +61,9 @@ ShowUninstDetails nevershow
   !macroend
   !macro RegGone
     DeleteRegKey HKCU "${UNKEY}"
+  !macroend
+  !macro PlaceRead var
+    ReadRegStr ${var} HKCU "${UNKEY}" InstallLocation
   !macroend
   !macro HostRead var
     ReadRegStr ${var} HKCU "${HOSTKEY}" ""
@@ -180,11 +186,37 @@ Function CheckFolder
   ${EndIf}
 FunctionEnd
 
+; Windows keeps other accounts out of a person’s own folder, but often not out of one made on a drive.
+; Whoever can change the program there could have it do anything the next time it is opened.
+; An update goes where Momentsnip already is, without asking again. A silent install (/S) never asks.
+Function CheckPrivate
+  StrCpy $1 ""
+  !insertmacro PlaceRead $0
+  ${If} $0 == $INSTDIR
+    Return
+  ${EndIf}
+  System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r0, p 0)'
+  StrLen $2 "$PROFILE\"
+  StrCpy $2 "$0\" $2
+  StrLen $3 "$LOCALAPPDATA\"
+  StrCpy $3 "$0\" $3
+  ${If} $2 != "$PROFILE\"
+  ${AndIf} $3 != "$LOCALAPPDATA\"
+    StrCpy $1 "shared"
+  ${EndIf}
+FunctionEnd
+
 Function FolderChosen
   Call CheckFolder
   ${If} $1 != ""
     MessageBox MB_OK|MB_ICONINFORMATION "That folder already has other files in it. Choose a new or empty folder."
     Abort
+  ${EndIf}
+  Call CheckPrivate
+  ${If} $1 != ""
+    MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONEXCLAMATION "Other people who use this computer may be able to change files in that folder, and so change Momentsnip itself. The folder this setup suggests is private to you.$\r$\n$\r$\nInstall it there anyway?" IDYES anyway
+    Abort
+    anyway:
   ${EndIf}
 FunctionEnd
 

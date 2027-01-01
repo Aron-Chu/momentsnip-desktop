@@ -28,6 +28,15 @@ export async function measureVideoEnd(file: File, signal: AbortSignal, duration?
   }
 }
 
+/** What a new edit is saved at: every picture of a 60 a second clip is kept, where this device can make that. */
+export async function startingFps(recorded: number | null): Promise<30 | 60> {
+  if (!recorded || recorded <= 45) return 30;
+  try {
+    const { canEncodeVideo, Quality } = await import('mediabunny');
+    return await canEncodeVideo('avc', { width: 1080, height: 1920, frameRate: 60, quality: new Quality('high') }) ? 60 : 30;
+  } catch { return 30; }
+}
+
 /** How many pictures a second the clip was recorded at, from its first ones. Null when the file doesn't say. */
 export async function measureVideoRate(file: File, signal: AbortSignal): Promise<number | null> {
   const { ALL_FORMATS, BlobSource, Input } = await import('mediabunny');

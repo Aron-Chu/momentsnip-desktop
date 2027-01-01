@@ -110,6 +110,7 @@ export function plainWords(part: string): string {
     .replace(/(?<!\b(?:at|from|until|till|before|after) )\b9 ?(?:[:x]|by) ?16\b/g, 'vertical').replace(/(?<!\b(?:at|from|until|till|before|after) )\b16 ?(?:[:x]|by) ?9\b/g, 'wide')
     .replace(/\bcentre\b/g, 'center').replace(/\bface ?-?cam(?:era)?\b|\bweb ?-?cam(?:era)?\b/g, 'camera').replace(/\bcam\b/g, 'camera')
     .replace(/\b(?:mic|microphone)\b/g, 'voice').replace(/\bthe sub\b|\bsubs\b|\bsubtitles?\b|\bclosed captions?\b/g, 'captions').replace(/\bcaption\b/g, 'captions')
+    .replace(WORDS_LOOK, 'captions')
     .replace(/\bright (?=(?:when|before|after|at|as|where|there|here|now|away|on|in|around|about|until|from)\b)/g, '')
     .replace(/\bslo-?w?[ -]?mo(?:tion)?\b/g, 'slow motion').replace(/\bvid(?:eo)?\b/g, 'video').replace(/\ba lil\b|\blil\b/g, 'a bit').replace(/\btxt\b/g, 'text')
     .replace(new RegExp(`\\b(${COUNT})[ -](seconds?|secs?|minutes?|mins?)\\b`, 'g'), (_, n, unit) => `${NUMBERS[n]} ${unit}`)
@@ -178,6 +179,10 @@ export function atTime(words: string): number | null {
   return m ? seconds(m[1]) : null;
 }
 
+/** “Make the words bigger”: the words on screen are its captions. “Put the words GO at the top” brings its own. */
+export const WORDS_LOOK = /\b(?:the |my |those |these )?words\b(?=(?: (?:is|are|be|look|get|go|to|in|at|on|the|a|bit|little|lot|much|way|even|more|too))* (?:bigger|larger|smaller|huge|tiny|big|small|higher|lower|yellow|red|green|blue|pink|purple|orange|white|top|bottom|middle)(?: (?:please|now|too|of the screen))* ?$)|(?<=^ ?(?:(?:make|use|with|have|want|give|me|a|bit|lot|much|way|slightly|even) )*(?:bigger|larger|smaller) )words(?= ?$)/g;
+/** “Crop it to the left”: the part of the picture that stays. “Crop to the middle 5 seconds” is about time. */
+export const KEEP_SIDE = /\b(?:crop\w*|fill\w*)(?: (?:it|this|that|in|down|the|my|whole|clip|video|picture|frame|screen|and))* (?:to|on|onto|towards?|around|with|keep\w*) (?:just |only )?(?:the |its )?(?:very |far )?(left|right|top|bottom|(?:middle|center|centre)(?! (?:\d|§|part|bit|section|of|second)))\b/;
 export const LOUD = /\b(loud(?:est|er)?|scream\w*|yell\w*|shout\w*|laugh\w*|peak|climax|highlight|hype|best|big(?:gest)?|main|key|funn\w+|punch ?line|clutch|crazy|insane) ?(?:part|bit|moment|point|section|scene|line|kill|play|noise|sound)?\b|\b(?:good|sick|cool) (?:part|bit|moment)\b/;
 export const AT_END = /\b(?:at|near|by|on|to|for|in) (?:the )?(?:very )?(?:end|finish)\b|\bthe (?:very )?end\b|\b(?:ending|outro)\b|\b(?:last|final) (?:frame|bit|part|moment|kill|shot|second|1 s|line|play|scene|one|goal|round|fight|hit)\b/;
 export const AT_START = /\b(?:at|in|from|for|to|on) (?:the )?(?:very )?(?:start|beginning|front|intro|opening)\b|\bthe (?:very )?(?:start|beginning|intro|opening)\b|\b(?:first|opening) (?:frame|bit|part|moment|kill|shot|1 s|line|scene)\b/;

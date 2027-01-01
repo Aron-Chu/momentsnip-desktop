@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { HERE, inDesktop, TAB, WHO } from '../features/quickEditor/here';
+import { HELP_PAGE, HERE, inDesktop, TAB, WHO } from '../features/quickEditor/here';
 import { renderCompositeFrame } from '../features/quickEditor/canvasRenderer';
 import { keepEdits, keepEditsMs, listEdits, recoveryEnabled, setKeepEdits, setRecovery, type KeepEdits } from '../features/quickEditor/editStore';
 import { FORMATS } from '../features/quickEditor/formats';
@@ -8,12 +8,15 @@ import { createInitialEditorState, getOutputDimensions } from '../features/quick
 import { setSingleKeys, singleKeysOn } from '../features/quickEditor/singleKeys';
 import type { Editor } from '../pages/QuickEditor';
 import { accountsBuilt, getAccount, siteName, useAccount } from './account';
-import type { ClipRow } from './Clips';
+import { postingBuilt } from './posting';
+import type { ClipRow } from './rows';
+import { protectionWords, useProtection } from './protection';
 import { SuIcon, type IconName } from './icons';
 import { Tile, Tiles, useDemoFrames } from './media';
 import { Switch, plain } from './parts';
 import { CAPTION_DEMO } from './Tools';
 import { ACCENTS, LAYOUTS, LOOKS, SEE, SHAPES, START, getPrefs, needsCamera, setPrefs, startWith, watchPrefs, type Prefs } from './prefs';
+import { SHORTCUTS } from './shortcuts';
 
 export const usePrefs = (): Prefs => useSyncExternalStore(watchPrefs, getPrefs);
 
@@ -32,7 +35,7 @@ const ACCENT_WORDS: Record<Prefs['accent'], string> = { violet: 'Violet', coral:
 const KEEPS: ReadonlyArray<[KeepEdits, string]> = [['30', '30 days'], ['365', '1 year'], ['always', 'Until I delete']];
 const KEYS: ReadonlyArray<[string, string, boolean]> = [
   ['Space', 'Play or pause', false], ['S', 'Split at the playhead', true], ['Delete', 'Remove what’s picked', true], [',  .', 'One frame back or on', true],
-  ['Ctrl Z', 'Undo', false], ['Ctrl Y', 'Redo', false], ['Ctrl K', 'Search or do anything', false],
+  [SHORTCUTS.undo, 'Undo', false], [SHORTCUTS.redo, 'Redo', false], [SHORTCUTS.search, 'Search or do anything', false],
 ];
 
 /** Every setting by name, for the search box. The last word is the row it opens at. */
@@ -51,8 +54,8 @@ const SETTING_ROWS: ReadonlyArray<[string, IconName, string, string]> = [
   ['Bleep swear words', 'cap', 'default censor profanity beep', 'bleep'],
   ['Video quality', 'down', 'export file size smaller', 'quality'],
   ['Keep my edits', 'clock', 'storage days delete expire space', 'keep'],
+  ['Protect my edits', 'folder', 'browser storage space delete cleanup persistent', 'protection'],
   ['Keep undo steps', 'undo', 'history reload', 'undo'],
-  ['Space used', 'folder', 'storage disk size', 'space'],
   ['One-key shortcuts', 'keys', 'keyboard help', 'keys'],
   ['Motion', 'play', 'animation reduce less', 'motion'],
   ['Account', 'user', 'sign in out log login google twitch delete optional', 'account'],
@@ -61,12 +64,27 @@ const SETTING_ROWS: ReadonlyArray<[string, IconName, string, string]> = [
 ];
 /** The ones this screen has: a phone has no spacing to choose, and no keys to press. */
 const BLANK = createInitialEditorState(6);
-export const settingRows = () => SETTING_ROWS.filter(([, , , at]) => !(at === 'spacing' && window.innerWidth <= 720) && !(at === 'keys' && touchOnly()) && !(at === 'account' && !getAccount().providers.length));
+export const settingRows = () => SETTING_ROWS.filter(([, , , at]) => !(at === 'spacing' && window.innerWidth <= 720)
+  && !(at === 'keys' && touchOnly()) && !(at === 'account' && !getAccount().providers.length) && !(at === 'protection' && inDesktop));
 const same = (a: Prefs, b: Prefs) => (Object.keys(START) as Array<keyof Prefs>).every((key) => a[key] === b[key]);
 const short = (name: string) => `“${name.replace(/\.[^.]+$/, '')}”`;
 
 function Row({ id, name, note, children }: { id: string; name: string; note?: ReactNode; children: ReactNode }) {
   return <div className="set-row" data-row={id}><div><b id={`set-${id}`}>{name}</b>{note ? <p>{note}</p> : null}</div>{children}</div>;
+}
+
+/** The note is read out only after a press, so opening Settings anywhere doesn’t announce it. */
+function EditProtection() {
+  const [status, protect] = useProtection();
+  const [pressed, setPressed] = useState(false);
+  const done = status === 'protected';
+  return <Row id="protection" name="Protect my edits" note={<span role={pressed ? 'status' : undefined}>{protectionWords(status)}</span>}>
+    {status === 'unsupported' ? null : (
+      <button type="button" className="sec" aria-disabled={done || status === 'checking' || status === 'asking' || undefined} onClick={() => { setPressed(true); void protect(); }}>
+        {done ? <><SuIcon name="tick" size={17} />Protected</> : status === 'asking' ? 'Asking…' : status === 'denied' ? 'Ask again' : 'Protect edits'}
+      </button>
+    )}
+  </Row>;
 }
 
 function Pick<T extends string>({ id, all, value, onPick }: { id: string; all: ReadonlyArray<readonly [T, string]>; value: T; onPick: (value: T) => void }) {
@@ -154,10 +172,10 @@ function Mini({ look, accent, picture }: { look: Prefs['look']; accent: Prefs['a
   );
 }
 
-export default function Settings({ at, ed, rows, still, onClose, onClips, onAccount, refresh }: {
+export default function Settings({ at, ed, rows, still, onClose, onThings, onAccount, refresh }: {
   /** The row to open at, '' for the top, null when closed. */
   at: string | null; ed: Editor; rows: ClipRow[] | null; still?: string;
-  onClose: () => void; onClips: () => void; onAccount: () => void; refresh: () => void;
+  onClose: () => void; onThings: () => void; onAccount: () => void; refresh: () => void;
 }) {
   const open = at !== null;
   const box = useRef<HTMLDialogElement>(null);
@@ -177,7 +195,6 @@ export default function Settings({ at, ed, rows, still, onClose, onClips, onAcco
   const groups = GROUPS.filter(([id]) => !(touch && id === 'help') && !(id === 'account' && !accounts));
   const [undo, setUndo] = useState(recoveryEnabled);
   const [keys, setKeys] = useState(singleKeysOn);
-  const [space, setSpace] = useState<number | null>(null);
   const camera = needsCamera(prefs);
   const picture = usePicture(ed, rows?.find((r) => r.wide)?.wide ?? still ?? null, open);
   const frames = useMemo(() => (picture ? { a: picture, b: picture, key: 1 } : null), [picture]);
@@ -191,7 +208,6 @@ export default function Settings({ at, ed, rows, still, onClose, onClips, onAcco
     setKeep(keepEdits());
     setUndo(recoveryEnabled());
     setKeys(singleKeysOn());
-    void navigator.storage?.estimate?.().then((e) => setSpace(e.usage ?? null)).catch(() => {});
     const find = (row: string) => body.current?.querySelector<HTMLElement>(`[data-row="${row}"], .s-${row}`);
     // See-through is only there with Glass on; without it, the looks are where to start.
     const row = at ? find(at) ?? (at === 'see' ? find('look') : null) : null;
@@ -220,7 +236,7 @@ export default function Settings({ at, ed, rows, still, onClose, onClips, onAcco
     if (!sure && keepEditsMs(to) < keepEditsMs()) {
       // Asked of the storage itself: the list on the page may still be loading.
       const edits = await listEdits().catch(() => null);
-      if (!edits) { setSaid('Couldn’t read your saved edits, so nothing was changed.'); return; }
+      if (!edits) { setSaid('Couldn’t read your edits, so nothing was changed.'); return; }
       const from = Date.now() - keepEditsMs(to);
       const names = edits.filter((e) => e.savedAt < from).map((e) => short(e.name));
       if (names.length) { setAsking({ to, names }); return; }
@@ -321,13 +337,14 @@ export default function Settings({ at, ed, rows, still, onClose, onClips, onAcco
         <Row id="keep" name="Keep my edits" note="After your last change."><Pick id="keep" all={KEEPS} value={asking?.to ?? keep} onPick={(to) => void keepFor(to)} /></Row>
         {asking ? (
           <div ref={question} className="ask" role="group" tabIndex={-1} aria-labelledby="set-asking">
-            <p id="set-asking">{asking.names.length < 3 ? asking.names.join(' and ') : `${asking.names.slice(0, 2).join(', ')} and ${asking.names.length - 2} more`} {asking.names.length === 1 ? 'is' : 'are'} older than that and would be deleted now. This can’t be undone.</p>
+            <p id="set-asking">{asking.names.length < 3 ? asking.names.join(' and ') : `${asking.names.slice(0, 2).join(', ')} and ${asking.names.length - 2} more`} {asking.names.length === 1 ? 'is' : 'are'} older than that and would be deleted now, with {asking.names.length === 1 ? 'its' : 'their'} post text. This can’t be undone.</p>
             <div className="row"><button type="button" className="sec" onClick={() => void keepFor(asking.to, true)}>Delete {asking.names.length === 1 ? 'it' : 'them'}</button><button type="button" className="su-tb" onClick={() => { setAsking(null); toKeep(); }}>Change nothing</button></div>
           </div>
         ) : null}
+        {open && !inDesktop ? <EditProtection /> : null}
         <Switch className="s-undo" icon="undo" title="Keep undo steps" note={inDesktop ? 'Undo still works after the page reloads.' : 'Undo still works after you reload this tab.'} on={undo} onChange={(on) => { const ok = setRecovery(on); setUndo(recoveryEnabled()); tell(ok); }} />
-        <Row id="space" name="Space used" note={`${space === null ? 'Edits and their pictures' : space < 1e6 ? 'Less than 1 MB' : `About ${Math.round(space / 1e6)} MB`} ${HERE}. Your videos stay where they are.`}>
-          <button type="button" className="sec" onClick={() => { onClose(); onClips(); }}>See clips</button>
+        <Row id="things" name="Where your things are" note={`What Tiltup keeps ${HERE}, how much room it takes, and a copy of your edits to keep.`}>
+          <button type="button" className="sec" onClick={() => { onClose(); onThings(); }}>Have a look</button>
         </Row>
 
         {touch ? null : <>
@@ -349,8 +366,11 @@ export default function Settings({ at, ed, rows, still, onClose, onClips, onAcco
         ) : null}
 
         {head('about', 'About')}
+        <Row id="helping" name="Help" note="Guides, common problems and how to write to us.">
+          <a className="link" href={HELP_PAGE} target="_blank" rel="noopener noreferrer">Open the help page</a>
+        </Row>
         <div className="set-about" data-row="about">
-          <p>Tiltup is in beta. Your videos, edits and captions stay {HERE}. Nothing is sent anywhere unless you post it.</p>
+          <p>Tiltup is in beta. Your videos, edits and captions stay {HERE}. Nothing is sent anywhere{postingBuilt ? ' unless you post it' : ''}.</p>
           {accounts ? <p>If you sign in, Tiltup gets your account number and name from the site you choose. Your videos and edits still stay here.</p> : null}
           <p>Captions are made on this device too. The first time, Tiltup asks before it gets the 79 MB speech model.</p>
           <p>Tiltup is free software under the AGPL, version 3 or later, and comes with no warranty. {import.meta.env.MODE === 'desktop'

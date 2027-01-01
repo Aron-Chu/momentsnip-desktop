@@ -25,8 +25,8 @@ export type Clip = {
 };
 
 type Step = { state: QuickEditorState; title: string; done: string; note: string; /** What is true with it switched off. */ off: string };
-export type Part = { id: string; icon: 'layout' | 'clock' | 'cut' | 'zoom' | 'cap' | 'sound'; /** Null when there is nothing here to do. */ run: (state: QuickEditorState) => Step | null; /** The video has this in it, whoever put it there. */ has: (state: QuickEditorState) => boolean };
-export type Take = { id: 'tight' | 'big' | 'whole'; name: string; parts: Part[] };
+export type Part = { id: string; icon: 'layout' | 'clock' | 'cut' | 'zoom' | 'cap' | 'sound'; /** Null when there is nothing here to do. */ run: (state: QuickEditorState) => Step | null; /** The video has this in it, whoever put it there. */ has: (state: QuickEditorState) => boolean; /** Takes it out of an edit that was changed by hand. Without this it can only be added to one. */ drop?: (state: QuickEditorState) => QuickEditorState };
+export type Take = { id: 'tight' | 'big' | 'whole' | /** What somebody made by hand. */ 'own'; name: string; parts: Part[] };
 export type Row = { id: string; icon: Part['icon'] | 'words'; title: string; done: string; note: string; on: boolean };
 export type Asked = { id: string; text: string; title: string; at: number; /** Some of what was asked couldn’t be done. */ partly?: boolean; /** They said yes when asked if this was it. */ sure?: boolean };
 export type Recipe = { clip: Clip; take: Take; off: readonly string[]; asked: readonly Asked[] };
@@ -149,16 +149,47 @@ function inPlay({ take, off }: Recipe, start: QuickEditorState): Part[] {
   return alike ? take.parts.filter((p) => p !== quiet) : take.parts;
 }
 
+/** What can still be switched in an edit that was changed by hand. */
+function ownTake(clip: Clip): Take {
+  const format = formatOfState(clip.base);
+  const other = format === 'blur' ? 'gameplay' : 'blur';
+  return { id: 'own', name: 'Your edit', parts: [
+    ...(format === 'gameplay' || format === 'blur' ? [{ ...layoutPart(clip, format), drop: (s: QuickEditorState) => applyFormat(s, focusCard(clip.wall, other), other) }] : []),
+    quietPart(clip),
+    ...(clip.steady && !zoomPart(clip).has(clip.base) ? [] : [{ ...zoomPart(clip), drop: (s: QuickEditorState) => withLoudZoom(s, clip.loudest, false) }]),
+    { ...captionPart, drop: (s) => ({ ...s, captions: { ...s.captions, enabled: false } }) },
+    ...(clip.hasSound ? [{ ...evenPart, drop: (s: QuickEditorState) => ({ ...s, audio: { ...s.audio, normalize: false } }) }] : []),
+  ] };
+}
+/** The switches as they were before anybody touched one. An edit of somebody's own starts with what they left out switched off. */
+export const untouchedOff = ({ clip, take }: Recipe): string[] => (take.id === 'own' ? take.parts.filter((p) => !p.has(clip.base)).map((p) => p.id) : []);
+/** An edit that was changed by hand, as something the simple view can show. It makes exactly that edit until a switch is pressed. */
+export function ownRecipe(state: QuickEditorState, from: Clip): Recipe {
+  const clip = { ...from, base: state };
+  const recipe: Recipe = { clip, take: ownTake(clip), off: [], asked: [] };
+  return { ...recipe, off: untouchedOff(recipe) };
+}
+
+/** One part of an edit that was changed by hand. What is in it already stays as it was left, and is only taken out. */
+function ownStep(part: Part, state: QuickEditorState, on: boolean): Step | null {
+  const step = part.run(part.drop?.(state) ?? state);
+  if (!step) return null;
+  if (!on) return { ...step, state: part.has(state) && part.drop ? part.drop(state) : state };
+  return part.has(state) ? { ...step, state } : part.run(state);
+}
+
 /** Makes the edit a recipe describes, from the clip as it opened, and says what each part does in it. */
 export function cook(recipe: Recipe): { state: QuickEditorState; rows: Row[] } {
   const { clip, take, off, asked } = recipe;
-  let state = bare(recipe);
+  const own = take.id === 'own';
+  let state = own ? clip.base : bare(recipe);
   const rows: Row[] = [];
-  for (const { id, icon, run } of inPlay(recipe, state)) {
-    const step = run(state);
-    if (!step) continue;
+  for (const part of inPlay(recipe, state)) {
+    const { id, icon, run } = part;
     const on = !off.includes(id);
-    if (on) state = step.state;
+    const step = own ? ownStep(part, state, on) : run(state);
+    if (!step) continue;
+    if (on || own) state = step.state;
     rows.push({ id, icon, title: step.title, done: step.done, note: on ? step.note : step.off, on });
   }
   // A switch that is off can still have its thing done, by something asked for after it. Then it says so.
@@ -228,7 +259,12 @@ export function ask(recipe: Recipe, text: string, at: number, sure = false): { r
 
 const IDEAS = ['Make it shorter', 'Zoom on the loudest moment', 'Warm look', 'Old film', 'Keep the whole picture'];
 /** Things to say that would change this video. */
-export const ideas = (recipe: Recipe, at: number): string[] => IDEAS.filter((text) => ((recipe.clip.loudest !== null && !recipe.clip.steady) || !/loudest/.test(text)) && ask(recipe, text, at).done.length).slice(0, 3);
+export const ideas = (recipe: Recipe, at: number): string[] => IDEAS.filter((text) => {
+  if ((recipe.clip.loudest === null || recipe.clip.steady) && /loudest/.test(text)) return false;
+  const answer = ask(recipe, text, at);
+  // One that only presses a switch beside it is there already.
+  return answer.done.length && answer.recipe.asked !== recipe.asked;
+}).slice(0, 3);
 
 /** Everything that could be made from this clip, worth showing or not. */
 function takesOf(clip: Clip): Take[] {
@@ -251,7 +287,7 @@ function takesOf(clip: Clip): Take[] {
 }
 
 /** One of them by its name in a saved project, or null when this clip has no such version. */
-export const takeOf = (clip: Clip, id: string): Take | null => takesOf(clip).find((t) => t.id === id) ?? null;
+export const takeOf = (clip: Clip, id: string): Take | null => (id === 'own' ? ownTake(clip) : takesOf(clip).find((t) => t.id === id) ?? null);
 
 /** What a version does and what that loses, the loss as plainly as the gain. */
 function lineOf(clip: Clip, { id, parts }: Take, state: QuickEditorState, rows: readonly Row[]): string {

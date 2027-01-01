@@ -43,6 +43,8 @@ fn entry(item: &Sample, size_bytes: u64) -> Entry {
         favorite: false,
         status: "ready",
         labels: vec![kind, item.shape(), "short"],
+        folder: None,
+        site: None,
     }
 }
 

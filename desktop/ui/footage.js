@@ -12,8 +12,7 @@
   let shots = [], width = 0, height = 0, clock = 0, last = 0, frame = 0, visit = 0;
 
   const at = () => document.body.dataset.screen;
-  const onFront = () => ['start', 'link'].includes(at());
-  const onScene = () => onFront() || at() === 'editor';
+  const onFront = () => ['start', 'link', 'editor'].includes(at());
   // Fine engraved lines, as on a printed ticket, with a band of light that slides across them.
   let engraved = [], beam = null;
   function engrave(color, ratio) {
@@ -35,7 +34,7 @@
   }
   function foil(ratio) {
     if (engraved[0]?.width !== canvas.width || engraved[0]?.height !== canvas.height) {
-      engraved = [engrave('rgb(255 137 94 / .2)', ratio), engrave('rgb(255 214 194 / .95)', ratio)];
+      engraved = [engrave('rgb(255 137 94 / .36)', ratio), engrave('rgb(255 214 194 / .95)', ratio)];
       beam = document.createElement('canvas');
       beam.width = canvas.width;
       beam.height = canvas.height;
@@ -67,24 +66,25 @@
     const ratio = canvas.width / width;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     foil(ratio);
-    if (onFront()) quieten();
+    quieten();
   }
   // A calm ground behind the words, which start at the left of the 760 px column. The foil stays clear on both sides.
+  // On the trim screen every word has a solid bar of its own.
   function quieten() {
+    if (at() === 'editor') return;
     const left = Math.max(0, (width - 760) / 2), quiet = ctx.createLinearGradient(0, 0, width, 0);
-    if (left) quiet.addColorStop(0, 'rgb(36 28 33 / 0)');
-    quiet.addColorStop(left / width, 'rgb(36 28 33 / .92)');
-    quiet.addColorStop(Math.min(1, (left + 420) / width), 'rgb(36 28 33 / .92)');
-    if (left + 700 < width) quiet.addColorStop((left + 700) / width, 'rgb(36 28 33 / 0)');
+    if (left) quiet.addColorStop(0, 'rgb(28 21 25 / 0)');
+    quiet.addColorStop(left / width, 'rgb(28 21 25 / .92)');
+    quiet.addColorStop(Math.min(1, (left + 420) / width), 'rgb(28 21 25 / .92)');
+    if (left + 700 < width) quiet.addColorStop((left + 700) / width, 'rgb(28 21 25 / 0)');
     ctx.fillStyle = quiet;
     ctx.fillRect(0, 0, width, height);
   }
   // It runs only while someone can see it: this window, in front, on one of these screens.
-  // It also holds still while a trim plays or saves, so the video gets the computer.
   function tick(now) {
     frame = 0;
-    if (!onScene() || covered() || document.hidden) return;
-    const moving = !still && !calm.matches && document.hasFocus() && !(at() === 'editor' && (busy || playing));
+    if (!onFront() || covered() || document.hidden) return;
+    const moving = !still && !calm.matches && document.hasFocus();
     if (now - last > 30) {
       if (moving) clock += Math.min(.06, (now - last) / 1000);
       last = now;
@@ -104,18 +104,40 @@
     wake();
   }).observe(canvas);
 
+  // Ctrl+C on a saved clip copies its file, the way a folder in Windows does.
+  const tip = (button, words) => { button.querySelector('.copyTip').textContent = words; };
+  window.copyLately = repeat => {
+    const button = film.querySelector('button:hover') || film.querySelector('button:focus-visible');
+    if (!button || at() !== 'start' || covered() || busy) return false;
+    if (repeat) return true;
+    const {row} = shots[[...film.children].indexOf(button)];
+    clearTimeout(button.tipTimer);
+    button.classList.add('told');
+    invoke('library_copy', {ids:[row.id]}).then(() => {
+      tip(button, 'Copied');
+      $('latelySaid').textContent = `Copied ${row.filename}.`;
+    }, err => {
+      tip(button, 'Not copied');
+      $('latelySaid').textContent = String(err);
+    }).finally(() => { button.tipTimer = setTimeout(() => { button.classList.remove('told'); tip(button, 'Ctrl C copies'); }, 1800); });
+    return true;
+  };
   function lately() {
     $('lately').hidden = !shots.length;
     film.replaceChildren(...shots.map(({row, canvas:picture}) => {
-      const button = document.createElement('button'), copy = document.createElement('canvas'), time = document.createElement('span');
+      const button = document.createElement('button'), copy = document.createElement('canvas'), time = document.createElement('span'), hint = document.createElement('span');
       button.type = 'button';
-      button.setAttribute('aria-label', `Play ${row.filename}, ${spoken(Math.round(row.durationMs / 1000) * 1000)}`);
+      button.setAttribute('aria-label', row.kind === 'picture' ? `View ${row.filename}` : `Play ${row.filename}, ${spoken(Math.round(row.durationMs / 1000) * 1000)}`);
       button.title = row.filename;
       copy.width = 320;
       copy.height = 180;
       copy.getContext('2d').drawImage(picture, 0, 0);
       time.textContent = rulerLabel(row.durationMs);
-      button.append(copy, time);
+      hint.className = 'copyTip';
+      hint.textContent = 'Ctrl C copies';
+      hint.setAttribute('aria-hidden', 'true');
+      button.setAttribute('aria-keyshortcuts', 'Control+C');
+      button.append(copy, ...(row.kind === 'picture' ? [] : [time]), hint);
       button.onclick = () => { if (!busy) void playSaved(row.id, button); };
       return button;
     }));
@@ -123,6 +145,9 @@
   function labels() {
     $('pauseScene').textContent = still ? 'Resume motion' : 'Pause motion';
     $('hideClips').textContent = secret ? 'Show my clips' : 'Hide my clips';
+    document.documentElement.classList.toggle('still', still);
+    canvas.style.visibility = onFront() ? '' : 'hidden';
+    $('pauseScene').hidden = !onFront();
     $('hideClips').hidden = at() !== 'start' || !secret && !shots.length;
   }
   // The newest saves that still have a picture. One is decoded at a time, and an open library goes first.
@@ -160,12 +185,12 @@
 
   $('pauseScene').onclick = () => { still = !still; remember('footage-still', still); labels(); wake(); };
   $('hideClips').onclick = () => { secret = !secret; remember('footage-private', secret); void load(); };
-  new MutationObserver(() => { labels(); if (onScene()) { wake(); if (document.body.dataset.screen === 'start') void load(); } })
+  new MutationObserver(() => { labels(); if (onFront()) { wake(); if (document.body.dataset.screen === 'start') void load(); } })
     .observe(document.body, {attributeFilter:['data-screen']});
   document.addEventListener('close', () => { wake(); if (at() === 'start' && !covered()) void load(); }, true);
   // A video finished in Tiltup reaches Saved lately without a restart.
   window.addEventListener('library-changed', () => { if (at() === 'start' && !covered()) void load(); });
-  for (const kind of ['focus', 'blur', 'stillness']) window.addEventListener(kind, wake);
+  for (const kind of ['focus', 'blur']) window.addEventListener(kind, wake);
   document.addEventListener('visibilitychange', wake);
   calm.addEventListener('change', wake);
   labels();

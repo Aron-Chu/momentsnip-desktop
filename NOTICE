@@ -2,8 +2,7 @@ Tiltup
 Copyright 2026 The Tiltup contributors
 
 Code
-  Tiltup's code, including the Studio, the optional server and the Desktop
-  app, is free software under the GNU Affero General Public License,
+  Tiltup's code, including the editor and the Desktop app, is free software under the GNU Affero General Public License,
   version 3 or (at your option) any later version. The full text is in LICENSE.
   It comes with no warranty.
 
@@ -11,11 +10,8 @@ Templates and sounds
   To the extent possible under law, the Tiltup contributors have waived all
   copyright and related rights to the edit templates, looks and formula data,
   and to the sounds made by this project's own code. They are under CC0 1.0
-  Universal; the text is in backend/assets/licenses/CC0-1.0.txt.
+  Universal; the text is in LICENSES/CC0-1.0.txt.
   This covers:
-    backend/templates/
-    backend/formulas/
-    backend/assets/catalog.v1.json and backend/assets/generated/
     the template and look data in frontend/src/features/quickEditor/templates.ts
     the sounds written by frontend/src/features/quickEditor/fx/sounds.ts
   It also covers the made-up eclipse sample in
@@ -31,8 +27,6 @@ Name and logo
 
 Other people's work
   Some parts were made by others and keep their own licences:
-    Geist caption fonts         SIL Open Font License 1.1
-    (the server)                backend/assets/fonts/OFL.txt
     The editor's caption fonts
       Archivo, Anton, Baloo 2,  SIL Open Font License 1.1
       Bangers, Montserrat       frontend/THIRD-PARTY-NOTICES.txt

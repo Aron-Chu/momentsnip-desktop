@@ -121,7 +121,7 @@ function upstreamHeaders(input: RequestInfo | URL, initHeaders?: HeadersInit): H
   const headers = new Headers(request?.headers)
   new Headers(initHeaders).forEach((value, key) => headers.set(key, value))
 
-  // StreamPulse is an upstream source, not part of the ReplayForge browser
+  // StreamPulse is an upstream source, not part of the Tiltup browser
   // session boundary. Never forward tenant, CSRF, cookie, or auth material.
   const authHeaderName = ['Author', 'ization'].join('')
   for (const name of [authHeaderName, 'Cookie', 'X-RF-CSRF', 'X-RF-Workspace']) {
@@ -238,7 +238,7 @@ export async function clipperRequest(
   return response
 }
 
-/** Browser-safe StreamPulse transport with no ReplayForge session authority. */
+/** Browser-safe StreamPulse transport with no Tiltup session authority. */
 export async function streamPulseRequest(
   input: RequestInfo | URL,
   init: RequestInit = {},

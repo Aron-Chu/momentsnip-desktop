@@ -10,7 +10,7 @@ import { SOUND_ROWS, type SfxKind, type SoundGroup } from '../features/quickEdit
 import { LayoutPanel, TranscriptCutter } from '../features/quickEditor/InspectorPanels';
 import { SFX_LABELS } from '../features/quickEditor/labels';
 import { AUTO_CAPTIONS } from '../features/quickEditor/Loadout';
-import { cutOutputRanges, isHookSegment, nextEditorId, retimeEditedLine, totalOutputDuration, type CaptionLine, type QuickEditorState, type VoiceFxId } from '../features/quickEditor/model';
+import { cutOutputRanges, isHookSegment, nextEditorId, retimeEditedLine, typedCaption, type CaptionLine, type QuickEditorState, type VoiceFxId } from '../features/quickEditor/model';
 import { SPEECH_MODEL } from '../features/quickEditor/speechModel';
 import { stageClock, withCamSplit } from '../features/quickEditor/stageFrame';
 import { Fader, Segmented } from '../features/quickEditor/ui';
@@ -110,12 +110,9 @@ export function CaptionsTool({ ed, change, onEdit }: ToolProps & { onEdit: (id: 
     if (input) { added.current = null; input.focus(); }
   }, [lines]);
   const type = () => {
-    const id = nextEditorId('cap');
-    added.current = id;
-    const total = totalOutputDuration(state);
-    const start = Number(Math.max(0, Math.min(ed.playhead.get(), total - 0.4)).toFixed(2));
-    const line = { id, start, end: Number(Math.min(total, start + 1.8).toFixed(2)), text: '' };
-    set('Caption added', { enabled: true, lines: [...lines, line].sort((a, b) => a.start - b.start) });
+    const made = typedCaption(state, ed.playhead.get(), '');
+    added.current = made.id;
+    change('Caption added', made.state);
   };
   const make = canHear ? (
     <button type="button" className={lines.length && !busy ? 'sec' : 'pri'} onClick={ed.autoCaptions}><SuIcon name={busy ? 'x' : 'cap'} size={17} />{busy ? 'Stop' : lines.length ? 'Make them again' : 'Write the captions for me'}</button>

@@ -233,6 +233,7 @@ fn open_editor(
     .theme(Some(tauri::Theme::Dark))
     .inner_size(1150.0, 740.0)
     .min_inner_size(640.0, 520.0)
+    .zoom_hotkeys_enabled(true)
     .disable_drag_drop_handler()
     .center()
     .on_navigation(|url| {
@@ -244,6 +245,14 @@ fn open_editor(
     .on_new_window(|url, _| {
         let _ = outside::page(url.as_str());
         tauri::webview::NewWindowResponse::Deny
+    })
+    // Saving several clips asks this once per file, and this window has nowhere to show it. Only
+    // files Tiltup made itself can be downloaded at all.
+    .on_permission_request(|_, kind| match kind {
+        tauri::webview::PermissionKind::AutomaticDownloads => {
+            tauri::webview::PermissionResponse::Allow
+        }
+        _ => tauri::webview::PermissionResponse::Default,
     })
     .on_download(|view, event| finished::on_download(&view, event))
     .on_web_resource_request(|request, response| {
@@ -266,6 +275,7 @@ fn open_editor(
         Ok(editor) => {
             #[cfg(windows)]
             crate::blend_caption(&editor);
+            crate::fit(&editor);
             let _ = editor.set_icon(tauri::include_image!("icons/tiltup.png"));
             let _ = editor.set_focus();
             Ok(())

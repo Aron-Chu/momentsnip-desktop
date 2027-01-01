@@ -1,11 +1,12 @@
+import { drawsFilters } from './canvasFilter.js';
 import { ELSEWHERE, WHO } from './here.js';
 
 /**
- * The one sentence for a browser that can't make the MP4. The editor says it when the page
+ * The one sentence for a browser that can't make the video, or can't make it look right. The editor says it when the page
  * opens, before any editing, and again wherever making a file fails for that reason.
  */
 export const CANNOT_MAKE_MP4 =
-  `${WHO} can’t make MP4 files, which this editor needs. ${ELSEWHERE}`;
+  `${WHO} can’t make the finished video properly. ${ELSEWHERE}`;
 
 type EncoderCheck = {
   isConfigSupported?: (config: {
@@ -18,13 +19,14 @@ type EncoderCheck = {
 };
 
 /**
- * Whether this browser's video encoder makes H.264, asked when the editor opens. It asks for a
+ * Whether this browser draws the edit as it should look and its video encoder makes H.264, asked when the editor opens. It asks for a
  * modest picture, so a yes here can still be a no at one output size: the export says that itself.
  */
 export async function canMakeMp4(
   encoder: EncoderCheck | undefined = (globalThis as { VideoEncoder?: EncoderCheck }).VideoEncoder,
+  filters: boolean = drawsFilters,
 ): Promise<boolean> {
-  if (typeof encoder?.isConfigSupported !== 'function') return false;
+  if (!filters || typeof encoder?.isConfigSupported !== 'function') return false;
   try {
     const answer = await encoder.isConfigSupported({
       codec: 'avc1.42001f',

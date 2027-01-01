@@ -1,6 +1,6 @@
 export default {
   // Paths resolve from this file, so a dev server started outside frontend/ still finds the classes.
-  content: { relative: true, files: ['./index.html', './src/**/*.{ts,tsx}'] },
+  content: { relative: true, files: ['./editor.html', './src/**/*.{ts,tsx}'] },
   theme: {
     extend: {
       // Timecodes, IDs and stamps share the booth mono (tokens.css).

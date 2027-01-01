@@ -31,7 +31,7 @@ export class PostingError extends Error {
 const WORDS: Record<string, string> = {
   missed_time: 'The time passed while Tiltup was off, so nothing was sent. Choose a new time.',
   approval_void: 'Something changed after you approved it, so it wasn’t sent. Check it and approve it again.',
-  file_missing: 'The video is no longer here. Export it again.',
+  file_missing: 'The video is no longer here. Save it again.',
   not_allowed: 'This account can’t post right now. Check it on the site.',
   reconnect_needed: 'Connect the account again to carry on.',
   account_disconnected: 'The account was disconnected before this went out.',
@@ -77,7 +77,7 @@ export function postingWords(code: string, status = 0): string {
   if (status === 401) return 'Sign in to Tiltup first.';
   if (code === 'recent_sign_in_required') return 'Connecting a channel needs a sign-in from the last few minutes. Sign in again, then connect.';
   if (status === 403) return 'Only the owner of this workspace can do that.';
-  if (status === 413) return 'The file is too big to send from here. Make the smaller file in Check.';
+  if (status === 413) return 'The file is too big to send from here. Under Other files, make the smaller one.';
   return 'That didn’t work. Try again in a moment.';
 }
 

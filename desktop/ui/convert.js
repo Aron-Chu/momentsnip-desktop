@@ -4,16 +4,24 @@
 /* ---------- Play the selection ---------- */
 const clipFilm = $('film2');
 let playing = false, playFrame = 0, playTurn = 0;
+// Where this run stops, and whether it goes round again, as a GIF does.
+let stopAt = 0, looping = false;
 // What the player holds now. The window can't play every format, so those come in parts.
 const PART = 60_000;
 let part = null, readying = false;
 // The foil behind the trim holds still while a video plays. This tells it when that changes.
-const stillness = () => dispatchEvent(new Event('stillness'));
 function playLabel() {
   $('play').querySelector('use').setAttribute('href', playing || readying ? '#i-pause' : '#i-play');
-  $('play').querySelector('span').textContent = readying ? 'Getting ready…' : playing ? 'Pause' : 'Play clip';
+  playWords();
   $('mute').hidden = !source?.audio;
   $('mute').textContent = clipFilm.muted ? 'Unmute' : 'Mute';
+}
+// Away from the clip, Play carries on from the white line. In it, or at its end, it plays the clip.
+const roaming = () => !!source && (playhead < start || playhead > end && playhead < source.duration - 50);
+function playWords() {
+  const words = readying ? 'Getting ready…' : playing ? 'Pause' : roaming() ? 'Play from here' : 'Play clip';
+  const span = $('play').querySelector('span');
+  if (span.textContent !== words) span.textContent = words;
 }
 // Stop where it is. The still frame underneath belongs to an earlier moment until seek asks for a new one.
 function endPlay() {
@@ -25,8 +33,9 @@ function endPlay() {
   clipFilm.pause();
   clipFilm.hidden = true;
   playLabel();
-  stillness();
 }
+// Work that stops the clip also shows the moment it stopped at.
+const restPlay = () => playing ? seek(playhead) : endPlay();
 function closePlay() {
   endPlay();
   part = null;
@@ -39,14 +48,14 @@ function followPlay() {
   if (!playing) return;
   playhead = clamp(Math.round(clipFilm.currentTime * 1000) + part.from, 0, source.duration);
   const over = playhead >= part.to - 20 || clipFilm.ended;
-  if (over && part.to < end - 50) {
+  if (over && part.to < stopAt - 50) {
     // On to the next part. The still frame holds the place while it's made.
     seek(part.to);
     void togglePlay();
     return;
   }
-  if (playhead >= end || over) {
-    if (!isGif()) { seek(end); return; }
+  if (playhead >= stopAt || over) {
+    if (!looping) { seek(stopAt); return; }
     if (start < part.from) { seek(start); void togglePlay(); return; }
     clipFilm.currentTime = (start - part.from) / 1000;
     if (clipFilm.ended) void clipFilm.play().catch(cannotPlay);
@@ -67,17 +76,19 @@ async function togglePlay() {
   if (playing) { seek(playhead); return; }
   if (readying) { endPlay(); return; }
   dropGif();
-  const mine = ++playTurn, from = playhead >= start && playhead < end - 50 ? playhead : start;
+  const mine = ++playTurn, away = roaming(), from = away || playhead >= start && playhead < end - 50 ? playhead : start;
+  stopAt = away && playhead > end ? source.duration : end;
+  looping = isGif() && !away;
   try {
-    if (!part || from < part.from || from >= part.to - 50 && part.to < end - 50) {
+    if (!part || from < part.from || from >= part.to - 50 && part.to < stopAt - 50) {
       // A short clip comes whole, so playing it again is instant. A long one starts with less.
-      const whole = end - start <= PART, first = whole ? start : from;
+      const whole = !away && end - start <= PART, first = whole ? start : from;
       if (source.plays === false) {
         readying = true;
         playLabel();
         say('Getting this part ready to play…');
       }
-      const next = await invoke('play_source', {from: first, to: whole || end - from < PART ? end : from + PART / 2});
+      const next = await invoke('play_source', {from: first, to: whole || stopAt - from < PART ? stopAt : from + PART / 2});
       if (mine !== playTurn) return;
       if (readying) { readying = false; say(''); }
       part = next;
@@ -85,8 +96,7 @@ async function togglePlay() {
     }
     playing = true;
     playLabel();
-    stillness();
-    clipFilm.playbackRate = isGif() ? $('gifSpeed').value / 100 : 1;
+    clipFilm.playbackRate = looping ? $('gifSpeed').value / 100 : 1;
     clipFilm.currentTime = (from - part.from) / 1000;
     await clipFilm.play();
     if (mine !== playTurn) return;
@@ -107,7 +117,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && pla
 // Fast copy keeps the video as it is, so only its sound can go.
 const clipUnder = () => precise() ? +$('clipUnder').value : 0;
 const clipWebm = () => precise() && $('clipType').value === 'webm';
-const clipFinish = () => ({under: clipUnder(), webm: clipWebm(), silent: !!source.audio && $('clipSilent').checked});
+const clipFinish = () => ({under: clipUnder(), webm: clipWebm(), silent: !!source.audio && !$('clipSound').checked});
 // Match engine::Budget, so the hint says what will be made.
 function fitPlan() {
   const {under, silent} = clipFinish();
@@ -161,6 +171,7 @@ function dropGif() {
 $('gifPreview').onclick = async () => {
   if (busy || !source) return;
   if (gifProblem()) { showAlert('editor', gifProblem()); focusEl($('end')); return; }
+  closeTicket();  // the preview plays where the picture is
   busy = true;
   cancelling = false;
   dropGif();
@@ -176,7 +187,7 @@ $('gifPreview').onclick = async () => {
   busy = false;
   editorBusy(false);
   blockSave(false);
-  focusEl($('gifPreview'));
+  focusEl($('what'));
   $('stop').hidden = true;
   if (error !== null) {
     say(error === 'Cancelled' ? 'Preview cancelled.' : '');

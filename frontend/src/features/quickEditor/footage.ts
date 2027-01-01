@@ -289,13 +289,17 @@ export async function measureFinished(blob: Blob): Promise<FinishedFile> {
   }
 }
 
-/** Throws in plain words when the finished MP4 isn't the whole clip. */
-export async function checkFinished(blob: Blob, plan: { duration: number; fps: number; sound: boolean }): Promise<void> {
+/** Return the measured MP4 end in microseconds, including the last audio packet. */
+export async function checkFinished(blob: Blob, plan: { duration: number; fps: number; sound: boolean }): Promise<number> {
   let problem: string | null;
   try {
-    problem = finishedFileProblem(await measureFinished(blob), plan);
+    const found = await measureFinished(blob);
+    problem = finishedFileProblem(found, plan);
+    const end = Math.round(Math.max(found.pictureEnd ?? 0, found.soundEnd ?? 0) * 1_000_000);
+    if (!problem && Number.isSafeInteger(end) && end > 0) return end;
+    problem ??= 'its length can’t be read';
   } catch {
     problem = 'it can’t be read back';
   }
-  if (problem) throw new Error(`The MP4 didn’t come out whole: ${problem}. It wasn’t saved, and your edit is still here. Make it again.`);
+  throw new Error(`The MP4 didn’t come out whole: ${problem}. It wasn’t saved, and your edit is still here. Make it again.`);
 }

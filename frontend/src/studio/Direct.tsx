@@ -102,7 +102,7 @@ function Send({ account, site, post, video, at, onSent }: { account: Account; si
         </>
       )}
       {box('approved', draft ? 'I have the rights to this video and want to send it' : 'I have the rights to this video and want to post it as shown')}
-      {!video ? <p className="quiet">Export the video in Check first.</p> : null}
+      {!video ? <p className="quiet">Save the video first.</p> : null}
       <button type="button" className="pri" disabled={!ready} onClick={() => void send()}>{busy ? 'Sending…' : draft ? 'Send to TikTok' : later ? `Schedule on ${site.name}` : `Post to ${site.name}`}</button>
       {later && at ? <p className="quiet">{sayWhen(at)}</p> : null}
       {busy ? <p role="status" className="quiet">{busy}</p> : null}

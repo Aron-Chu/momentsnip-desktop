@@ -8,27 +8,28 @@ import { playPreviewSfx } from '../features/quickEditor/audioEngine';
 import { GUIDE_BANDS } from '../features/quickEditor/deck';
 import { SFX_LABELS, effectName } from '../features/quickEditor/labels';
 import {
-  clipLimits, cutOutputRange, cutParts, followFreezes, getOutputDimensions, isHookSegment, nextCaption, putAllBack, putBack, retimeEditedLine, segmentOutputSpans, setClipEdge, totalOutputDuration, typedCaption,
+  clipLimits, cutOutputRange, cutParts, followFreezes, getOutputDimensions, isHookSegment, keptSourceRanges, nextCaption, putAllBack, putBack, retimeEditedLine, segmentOutputSpans, setClipEdge, totalOutputDuration, typedCaption,
   type CaptionLine, type EditorEffect, type QuickEditorState, type SilenceRegion,
 } from '../features/quickEditor/model';
 import { stageClock, typedSeconds } from '../features/quickEditor/stageFrame';
 import { Fader, Segmented } from '../features/quickEditor/ui';
 import { heldWhile, type Editor } from '../pages/QuickEditor';
+import { EditorBar, partTimes } from './EditorBar';
 import { SuIcon, type IconName } from './icons';
 import { ColorTool, EffectsTool } from './Library';
+import LooksTool from './Looks';
 import { CaptionsTool, LayoutTool, SoundTool } from './Tools';
 import { inOne } from './checks';
-import { NoClip } from './Front';
-import { Answer, CaptionNews, LEFT, MovePicture, Original, Peek, SourceView, Switch, answered, answers, canCaption, example, follow, question, useHandOver, type Change, type Next, type Question, type Ways } from './parts';
+import { Answer, CaptionNews, FeedOver, LEFT, MovePicture, Original, Peek, SourceView, Switch, answered, answers, canCaption, example, follow, question, useHandOver, type Change, type FeedApp, type Next, type Question, type Ways } from './parts';
 import { captioning } from '../features/quickEditor/captionNews';
 import { prefersReducedMotion } from '../features/quickEditor/motion';
 import { same } from './takes';
 import { clearOfButtons, loudestNow, makeReady, willDo, withLoudZoom, zoomOnLoudest } from './ready';
 import { doWhatISay } from './say';
 
-export type Tool = 'layout' | 'captions' | 'effects' | 'sound' | 'color';
+export type Tool = 'layout' | 'looks' | 'captions' | 'effects' | 'sound' | 'color';
 export const TOOLS: ReadonlyArray<[Tool, string, IconName]> = [
-  ['layout', 'Layout', 'layout'], ['captions', 'Captions', 'cap'], ['effects', 'Effects', 'zap'], ['sound', 'Sound', 'sound'], ['color', 'Color', 'color'],
+  ['layout', 'Layout', 'layout'], ['looks', 'Looks', 'looks'], ['captions', 'Captions', 'cap'], ['effects', 'Effects', 'zap'], ['sound', 'Sound', 'sound'], ['color', 'Color', 'color'],
 ];
 
 const NO_BARS: number[] = [];
@@ -47,7 +48,15 @@ type Props = {
   picked: PickedRef | null;
   setPicked: (ref: PickedRef | null) => void;
   onRemovePicked: () => void;
-  onOpen: () => void;
+  /** The look picked in Looks, before it's used. */
+  look: string;
+  setLook: (id: string) => void;
+  onClips: () => void;
+  onFinish: () => void;
+  /** Saving and posting, beside the picture, while that's what the person is doing. */
+  finishing: ReactNode;
+  /** The app whose buttons go over the picture meanwhile. */
+  feed: { app: FeedApp; title: string };
   /** A request typed somewhere else, for the box here to carry out. */
   asked: { n: number; words: string } | null;
   /** Where a typed request can lead that isn't a change to the video. */
@@ -105,12 +114,11 @@ function PickedClip({ ed, id, head }: { ed: Editor; id: string; head: Head }) {
   const hook = isHookSegment(seg);
   const hooks = state.segments.filter(isHookSegment).length;
   const name = hook ? 'Opening hook' : state.segments.length - hooks > 1 ? `Part ${at + 1 - hooks}` : 'Whole clip';
-  const span = segmentOutputSpans(state)[at];
   const set = (edge: 'start' | 'end') => (to: number) => { moved.current = edge; ed.commit((prev) => setClipEdge(prev, id, edge, to)); };
   return (
     <section className="insp" aria-label={name}>
       {head(name, state.segments.length < 2 ? 'There would be nothing left' : undefined)}
-      <p className="quiet">Plays for {(span.end - span.start).toFixed(1)} s. In your video that’s {stageClock(seg.sourceStart)} to {stageClock(seg.sourceEnd)}.</p>
+      <p className="quiet">{partTimes(state, at)}</p>
       {hook ? null : <div className="ends"><ClipEnd key={`s${id}`} name="Starts at" value={seg.sourceStart} {...limits.start} onSet={set('start')} /><ClipEnd key={`e${id}`} name="Ends at" value={seg.sourceEnd} {...limits.end} onSet={set('end')} /></div>}
       <ClipTools state={state} commit={ed.commit} id={id} silent={ed.sourceSound?.kind === 'none'} />
     </section>
@@ -256,6 +264,9 @@ function Found({ ed, change, loudest, openTool }: { ed: Editor; change: Change; 
   const [ask, setAsk] = useState(false);
   const quiet = ed.deadAir.seconds;
   const count = ed.silences.length;
+  // What was cut stays cut however it was done, by a version, by typing or by hand.
+  const kept = keptSourceRanges(state.segments);
+  const gone = ed.silences.reduce((sum, s) => sum + s.end - s.start - kept.reduce((held, k) => held + Math.max(0, Math.min(s.end, k.end) - Math.max(s.start, k.start)), 0), 0);
   const at = loudestNow(state, loudest);
   const zoom = zoomOnLoudest(state, loudest);
   const lines = state.captions.lines.length;
@@ -271,12 +282,12 @@ function Found({ ed, change, loudest, openTool }: { ed: Editor; change: Change; 
   return (
     <>
       <h2 className="found" tabIndex={-1}>Worth doing to this clip</h2>
-      <CaptionNews status={ed.captionStatus} />
+      <div className="f-caps-news"><CaptionNews status={ed.captionStatus} /></div>
       <div ref={all}>
         {!ed.sourceAudio ? null : quiet >= 0.1 ? (
           <button type="button" className="fix" onClick={cutQuiet} {...quietHand}><SuIcon name="cut" /><span><b>Cut {count} quiet {count === 1 ? 'gap' : 'gaps'}</b>Takes out {quiet.toFixed(1)} s where it’s quiet</span><em className="do">Cut</em></button>
         ) : (
-          <div className="fix"><SuIcon name="cut" /><span><b>{ed.zapPair ? 'The quiet gaps are cut' : 'No quiet gaps'}</b>{ed.zapPair ? 'Each one is under Cut out, to put back' : 'Nothing drags'}</span></div>
+          <div className="fix"><SuIcon name="cut" /><span><b>{ed.zapPair || gone >= 0.1 ? 'The quiet gaps are cut' : 'No quiet gaps'}</b>{ed.zapPair ? 'Each one is under Cut out, to put back' : gone >= 0.1 ? `${gone.toFixed(1)} s taken out` : 'Nothing drags'}</span></div>
         )}
         {ask && ed.zapQuestion ? (
           <div className="ask" role="group" aria-label="Cut the quiet?" {...quietHand}>
@@ -290,7 +301,7 @@ function Found({ ed, change, loudest, openTool }: { ed: Editor; change: Change; 
         {at === null && !zoom ? null : <Switch icon="zoom" title="Zoom on the loudest moment" note={at === null ? 'It was cut out' : `At ${stageClock(at)}`} on={Boolean(zoom)} disabled={at === null}
           onChange={(on) => change(on ? 'Zoomed on the loudest moment' : 'Zoom removed', withLoudZoom(state, loudest, on))} />}
         {making ? (
-          <button type="button" className="fix" onClick={ed.autoCaptions} {...hand}><SuIcon name="cap" /><span><b>{busy ? 'Making captions' : 'Make captions'}</b>{busy ? `${text?.replace(/%$/, '%.')} Cutting the clip now stops this.` : failed ? <span className="bad">{text}</span> : 'From what’s said, in English'}</span><em className="do">{busy ? 'Stop' : 'Make'}</em></button>
+          <button type="button" className="fix f-make" onClick={ed.autoCaptions} {...hand}><SuIcon name="cap" /><span><b>{busy ? 'Making captions' : 'Make captions'}</b>{busy ? `${text?.replace(/%$/, '%.')} Cutting the clip now stops this.` : failed ? <span className="bad">{text}</span> : 'From what’s said, in English'}</span><em className="do">{busy ? 'Stop' : 'Make'}</em></button>
         ) : lines ? (
           <Switch className="f-caps" icon="cap" title="Show the captions" note={`${lines} ${lines === 1 ? 'line' : 'lines'}`} on={state.captions.enabled}
             onChange={(on) => change(on ? 'Captions on' : 'Captions off', { ...state, captions: { ...state.captions, enabled: on } })} />
@@ -338,6 +349,13 @@ function ReadyButton({ ed, change, loudest }: { ed: Editor; change: Change; loud
   );
 }
 
+/** Three it can do on this clip, for when it couldn’t follow what was typed. */
+const tries = ({ state, deadAir }: Editor): [label: string, words: string][] => ([
+  ...(deadAir.seconds >= 0.1 ? [['Cut the quiet', 'cut the quiet']] : []),
+  ...(state.captions.lines.length ? [['Bigger captions', 'bigger captions']] : []),
+  ['Black and white', 'black and white'], ['Fill the screen', 'fill the screen'], ['Add a warm look', 'add a warm look'],
+] as [string, string][]).slice(0, 3);
+
 function SayBox({ ed, change, loudest, hidden, asked, ways, onMarks }: { asked: Props['asked']; /** The parts a question is about, for the timeline. */ onMarks: (marks: readonly SilenceRegion[]) => void; ed: Editor; change: Change; loudest: number | null; hidden: boolean; ways: Ways }) {
   const [text, setText] = useState('');
   // About one edit too: "nothing was cut" can't stay up once something is.
@@ -350,7 +368,8 @@ function SayBox({ ed, change, loudest, hidden, asked, ways, onMarks }: { asked: 
   const reply = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => { if (said) reply.current?.scrollIntoView({ block: 'nearest' }); }, [said]);
-  const send = (event: FormEvent) => { event.preventDefault(); carryOut(text); };
+  // The button goes grey once the box is empty, so the answer takes its focus.
+  const send = (event: FormEvent) => { event.preventDefault(); carryOut(text); requestAnimationFrame(settle); };
   const heard = useRef(asked?.n ?? 0);
   useEffect(() => {
     if (!asked || asked.n === heard.current) return;
@@ -371,12 +390,14 @@ function SayBox({ ed, change, loudest, hidden, asked, ways, onMarks }: { asked: 
     if (short && 'text' in short) { carryOut(short.text, short.sure, said!.ask!.at); return; }
     const answer = short ? { ...short.again, state: ed.state } : say(words, sure);
     const did = answer.done.length > 0;
+    // What the last request did is old news beside the answer to this one.
     if (did) change(inOne(answer.done), answer.state);
+    else ed.setApplied(null);
     const { line, next, about } = follow(answer.act, did, ways);
     const ask = question(answer, at);
     setSaid({
       ask, about: did ? answer.state : about ?? ed.state, lines: [...(did ? [`Done: ${inOne(answer.done)}.`] : []), ...answer.missed, ...(line ? [line] : [])],
-      next: ask ? answers(ask, (text, yes, then) => { carryOut(text, yes, then); settle(); }, leave) : [...(next ? [next] : []), ...(did ? [{ label: 'Undo', icon: 'undo' as const, run: undo, soft: true as const }] : [])],
+      next: ask ? answers(ask, (text, yes, then) => { carryOut(text, yes, then); settle(); }, leave) : answer.missed.some((m) => m.startsWith('I couldn’t match')) ? tries(ed).map(([label, words]) => ({ label, icon: 'wand' as const, soft: true as const, run: () => { carryOut(words); settle(); } })) : [...(next ? [next] : []), ...(did ? [{ label: 'Undo', icon: 'undo' as const, run: undo, soft: true as const }] : [])],
     });
     if (!answer.missed.length || example(ask)) setText('');
     // Typing again replaces what it wasn’t sure about.
@@ -389,7 +410,7 @@ function SayBox({ ed, change, loudest, hidden, asked, ways, onMarks }: { asked: 
       </div>
       <label htmlFor="ed-say">{said?.ask ? 'Your answer, or something else to change' : 'Say what to change'}</label>
       <div className="ask-box">
-        <input ref={box} id="ed-say" type="text" maxLength={400} value={text} autoComplete="off" aria-describedby={said?.ask ? 'ed-heard' : undefined} placeholder={example(said?.ask) ?? 'Add a warm look'} onChange={(e) => setText(e.target.value)} />
+        <input ref={box} id="ed-say" type="text" maxLength={400} value={text} autoComplete="off" aria-describedby={said?.ask ? 'ed-heard' : undefined} placeholder={example(said?.ask) ?? (onPhone() ? 'Say a change: add a warm look' : 'Add a warm look')} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="sec sm" disabled={!text.trim()}>Do it</button>
       </div>
     </form>
@@ -401,12 +422,13 @@ const NO_MARKS: readonly SilenceRegion[] = [];
 /** One column, with the tools and the fixes in a sheet over the picture. */
 const onPhone = () => window.innerWidth <= 720;
 
-export default function EditorPlace({ ed, on, again, change, loudest, tool, setTool, sheet, setSheet, picked, setPicked, onRemovePicked, onOpen, asked, ways }: Props) {
+export default function EditorPlace({ ed, on, again, change, loudest, tool, setTool, sheet, setSheet, picked, setPicked, onRemovePicked, look, setLook, onClips, onFinish, finishing, feed, asked, ways }: Props) {
   const { state } = ed;
   const [orig, setOrig] = useState(false);
   /** Where there is no room for the original beside the picture, it goes over it. */
   const [peek, setPeek] = useState(false);
   const [covered, setCovered] = useState(false);
+  const [buttons, setButtons] = useState(true);
   const { width, height } = getOutputDimensions(state.aspect);
   // The original stays open until Done, so a box can be dragged more than once. Another layout, or none with a box, ends it.
   const missing = ed.missingBoxes.length > 0;
@@ -484,21 +506,19 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
   const [marks, setMarks] = useState<readonly SilenceRegion[]>(NO_MARKS);
   const studio = useMemo(() => ({
     marks,
-    sourceUrl: ed.sourceUrl, canUndo: ed.history.past.length > 0, canRedo: ed.history.future.length > 0,
-    onUndo: ed.undo, onRedo: ed.redo, picked,
+    sourceUrl: ed.sourceUrl, picked,
     noSound: ed.sourceSound?.kind === 'none' ? 'No sound in this clip' : ed.sourceSound?.kind === 'failed' ? `${WHO} couldn’t read the sound` : 'Reading the sound…',
     onPick: (ref: PickedRef) => {
-      // On a phone the sheet covers the lane, so a second press means show it again.
-      if (picked?.id === ref.id && !onPhone()) { setPicked(null); return; }
-      setPicked(ref);
-      setSheet('right');
+      // The bar changes for it and nothing covers the picture. A second press lets go of it.
+      setPicked(picked?.id === ref.id ? null : ref);
+      setSheet(null);
     },
     onRow: (row: TimelineRow) => {
       if (row === 'video') {
         const now = ed.playhead.get();
         const spans = segmentOutputSpans(state);
         const at = state.segments[Math.max(0, spans.findIndex((s) => now < s.end))];
-        if (at) { setPicked({ kind: 'clip', id: at.id }); setSheet('right'); }
+        if (at) { setPicked({ kind: 'clip', id: at.id }); setSheet(null); }
         return;
       }
       setTool(row === 'overlays' ? 'layout' : row === 'audio' ? 'sound' : row);
@@ -508,12 +528,12 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
       const made = typedCaption(state, ed.playhead.get(), text);
       change('Caption added', made.state);
       setPicked({ kind: 'caption', id: made.id });
-      setSheet('right');
+      setSheet(null);
       // The row it was typed in is gone, so the caption itself takes the focus.
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.tl .qe-item[data-kind="caption"]')?.focus());
     },
     onCutGap: (gap: { start: number; end: number }) => ed.commit((prev) => cutOutputRange(prev, gap.start, gap.end)),
-  }), [ed.sourceUrl, ed.history, ed.undo, ed.redo, ed.commit, ed.sourceSound, ed.playhead, state, change, picked, setPicked, setSheet, setTool, marks]);
+  }), [ed.sourceUrl, ed.commit, ed.sourceSound, ed.playhead, state, change, picked, setPicked, setSheet, setTool, marks]);
 
   const next = useMemo(() => (picked?.kind === 'caption' ? nextCaption(state, state.captions.lines.find((l) => l.id === picked.id)?.end ?? 0) : null), [state, picked]);
   const addNext = next && (() => {
@@ -523,9 +543,12 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
     requestAnimationFrame(() => right.current?.querySelector<HTMLElement>('.insp textarea')?.focus());
   });
 
-  if (!ed.sourceFile) {
-    return <div className="place" hidden={!on}><NoClip title="Open a clip to edit it" onOpen={onOpen}>The editor works on one clip at a time. Your video stays on this device.</NoClip></div>;
-  }
+  const editWords = () => {
+    if (onPhone()) setSheet('right');
+    requestAnimationFrame(() => right.current?.querySelector<HTMLElement>('.insp textarea')?.focus());
+  };
+
+  if (!ed.sourceFile) return null;
   const showOrig = orig || waiting;
   const pick = (id: Tool) => {
     setSheet(sheet === 'panel' && tool === id ? null : 'panel');
@@ -533,33 +556,32 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
   };
   const shut = (title: string) => <div className="shut"><h2>{title}</h2><button type="button" className="su-ib" aria-label="Close" onClick={() => setSheet(null)}><SuIcon name="x" /></button></div>;
   const toolName = TOOLS.find(([id]) => id === tool)![1];
+  // Without room for both, the tool is put away behind Finish.
+  const away = Boolean(finishing) && window.innerWidth <= 1000;
   return (
-    <div className="place ed" ref={place} hidden={!on} data-sheet={sheet ?? (waiting ? 'placing' : undefined)} {...heldWhile(ed.checking)}>
+    <div className="place ed" ref={place} hidden={!on} data-finish={finishing ? '' : undefined} data-sheet={finishing ? 'right' : sheet ?? (waiting ? 'placing' : undefined)} {...heldWhile(ed.checking)}>
       <h1 className="sr-only">Editor</h1>
-      <nav className="rail" aria-label="Tools">
-        {TOOLS.map(([id, name, icon]) => (
-          <button key={id} type="button" data-tool={tool === id ? 'on' : undefined} aria-pressed={tool === id} onClick={() => pick(id)}><SuIcon name={icon} size={21} />{name}</button>
-        ))}
-        <button type="button" className="r-fixes" aria-pressed={sheet === 'right'} onClick={() => setSheet(sheet === 'right' ? null : 'right')}><SuIcon name="wand" size={21} />Fixes</button>
-      </nav>
-
       <section className="panel" aria-label={toolName} key={tool} tabIndex={-1}>
         {shut(toolName)}
         {tool === 'layout' ? <LayoutTool ed={ed} /> : null}
+        {tool === 'looks' ? <LooksTool ed={ed} change={change} id={look} setId={setLook} onDone={() => setSheet(null)} /> : null}
         {tool === 'captions' ? <CaptionsTool ed={ed} change={change} onEdit={(id) => { setPicked({ kind: 'caption', id }); setSheet('right'); }} /> : null}
-        {tool === 'effects' ? <EffectsTool ed={ed} change={change} onAdded={(id, from, to) => { if (id) { setPicked({ kind: 'effect', id }); setSheet('right'); } playOnce(from, to); }} /> : null}
+        {tool === 'effects' ? <EffectsTool ed={ed} change={change} onAdded={(id, from, to) => { if (id) { setPicked({ kind: 'effect', id }); setSheet(null); } playOnce(from, to); }} /> : null}
         {tool === 'sound' ? <SoundTool ed={ed} change={change} onEdit={(id) => { setPicked({ kind: 'sfx', id }); setSheet('right'); }} /> : null}
         {tool === 'color' ? <ColorTool ed={ed} change={change} /> : null}
       </section>
 
       <section className="stage" aria-label="Your clip">
         <div className="sbar">
-          <button type="button" className="su-tb only-wide" aria-pressed={showOrig} disabled={waiting} onClick={() => setOrig(!orig)}><SuIcon name="split" size={17} />{showOrig ? 'Hide original' : 'Show original'}</button>
+          <button type="button" className="su-tb only-wide" aria-pressed={showOrig} disabled={waiting} onClick={() => setOrig(!orig)}><SuIcon name="eye" size={17} />{showOrig ? 'Hide original' : 'Show original'}</button>
           {waiting ? null : <Peek on={peek} setOn={setPeek} className="su-tb only-tight" />}
-          {state.aspect === '9:16' ? (
-            <button type="button" className="su-tb" aria-pressed={covered} onClick={() => setCovered(!covered)}><SuIcon name="eye" size={17} />{covered ? 'Hide covered areas' : 'Show covered areas'}</button>
-          ) : null}
-          {sheet ? <button type="button" className="su-tb only-m" onClick={ed.togglePlay}><SuIcon name={ed.isPlaying ? 'pause' : 'play'} size={17} />{ed.isPlaying ? 'Pause' : 'Play'}</button> : null}
+          {state.aspect !== '9:16' ? null : finishing ? (
+            <button type="button" className="su-tb" aria-pressed={buttons} aria-label={buttons ? 'Hide the app’s buttons' : 'Show the app’s buttons'} onClick={() => setButtons(!buttons)}><SuIcon name="cover" size={17} /><span className="not-phone">{buttons ? 'Hide the app’s buttons' : 'Show the app’s buttons'}</span><span className="on-phone">Buttons</span></button>
+          ) : (
+            <button type="button" className="su-tb" aria-pressed={covered} aria-label={covered ? 'Hide covered areas' : 'Show covered areas'} onClick={() => setCovered(!covered)}><SuIcon name="cover" size={17} /><span className="not-phone">{covered ? 'Hide covered areas' : 'Show covered areas'}</span><span className="on-phone">Covered</span></button>
+          )}
+          {/* On a phone the timeline has its own Play. This one is for when a sheet, or the bottom of the screen, covers it. */}
+          <button type="button" className={`su-tb only-m${sheet || finishing ? '' : ' only-side'}`} onClick={ed.togglePlay}><SuIcon name={ed.isPlaying ? 'pause' : 'play'} size={17} />{ed.isPlaying ? 'Pause' : 'Play'}</button>
         </div>
         <div className={`views${showOrig ? '' : ' solo'}${state.aspect === '9:16' ? '' : ' flat'}`} style={{ '--ar': `${width / height}` } as CSSProperties}>
           {showOrig ? <Original ed={ed} on={on} fitting={waiting} onDone={() => setFitting(false)} onLayouts={() => { setTool('layout'); setSheet('panel'); }} /> : null}
@@ -568,9 +590,9 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
               <canvas ref={ed.previewCanvasRef} role="img" aria-label="Your edit" />
               <MovePicture state={state} sourceAspect={ed.sourceAspect} playing={ed.isPlaying} onStart={() => { ed.beginChange(); ed.setIsPlaying(false); }} onTap={ed.togglePlay}
                 onMove={(place, live) => (live ? ed.replace(place) : ed.tweak('move-picture', place))} />
-              {covered && state.aspect === '9:16' ? GUIDE_BANDS.map((b) => (
+              {state.aspect !== '9:16' ? null : finishing ? buttons ? <FeedOver {...feed} /> : null : covered ? <span className="bands">{GUIDE_BANDS.map((b) => (
                 <span key={b.name} className="band" style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }} />
-              )) : null}
+              ))}</span> : null}
               {ed.issue && !ed.isPlaying ? (
                 <div className="flag" role="status">
                   <span>{ed.issue.what} may sit under an app’s {ed.issue.band}.</span>
@@ -583,11 +605,11 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
         </div>
       </section>
 
-      <aside className={`right${picked ? ' has' : ''}`} ref={right} tabIndex={-1} aria-label={picked ? 'What’s picked' : 'Fixes'}>
-        {shut(picked ? 'What’s picked' : 'Fixes')}
+      <aside className={`right${picked || finishing ? ' has' : ''}`} ref={right} tabIndex={-1} aria-label={finishing ? 'Finish' : picked ? 'What’s picked' : 'Fixes'}>
+        {finishing || shut(picked ? 'What’s picked' : 'Fixes')}
         {picked ? <Picked ed={ed} picked={picked} onRemove={onRemovePicked} onClose={() => setPicked(null)} onNextCaption={addNext} onStyle={() => { setTool('captions'); setSheet('panel'); }} /> : null}
         {/* Kept while something is picked, so what was typed and answered is still there after. */}
-        <div className="r-all" hidden={Boolean(picked)}>
+        <div className="r-all" hidden={Boolean(picked || finishing)}>
         <Found ed={ed} change={change} loudest={loudest} openTool={(id) => { setTool(id); setSheet('panel'); }} />
         <ReadyButton ed={ed} change={change} loudest={loudest} />
         <button type="button" className="sec wide" onClick={again.run}><SuIcon name="copy" size={17} />{again.label}</button>
@@ -612,7 +634,7 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
           </details>
         ) : null}
         </div>
-        <SayBox ed={ed} onMarks={setMarks} change={change} loudest={loudest} hidden={Boolean(picked)} asked={asked} ways={{ ...ways, ed, tool: (id) => { setTool(id); setSheet('panel'); } }} />
+        <SayBox ed={ed} onMarks={setMarks} change={change} loudest={loudest} hidden={Boolean(picked || finishing)} asked={asked} ways={{ ...ways, ed, tool: (id) => { setTool(id); setSheet('panel'); } }} />
       </aside>
 
       <div className="tl">
@@ -620,10 +642,21 @@ export default function EditorPlace({ ed, on, again, change, loudest, tool, setT
           playhead={ed.playhead} state={state} waveformBars={ed.sourceAudio ? ed.waveformBars : NO_BARS} silences={ed.silences} beats={ed.beats} isPlaying={ed.isPlaying}
           canAddHook={Boolean(ed.sourceAudio)} silenceDb={ed.effectiveSilenceDb} silencePadMs={ed.silencePadMs}
           onSilenceDb={ed.setSilenceDb} onSilencePadMs={ed.setSilencePadMs} onTogglePlay={ed.togglePlay} onSeek={ed.handleSeek}
-          onSplit={ed.handleSplit} onDelete={picked ? onRemovePicked : ed.handleDelete} onCutSilences={ed.handleCutSilences}
+          onSplit={ed.handleSplit} onDelete={onRemovePicked} onCutSilences={ed.handleCutSilences}
           onAddHook={ed.handleAddHook} onRemoveHook={ed.handleRemoveHook} commit={ed.commit} replace={ed.replace} beginChange={ed.beginChange} studio={studio}
         />
       </div>
+      {/* On a phone a tool's sheet is open over the lanes, so the tools stay to change it with. */}
+      <EditorBar ed={ed} change={change} held={sheet === 'panel' && onPhone() ? null : picked} onDone={() => { setPicked(null); setSheet(null); }} onRemove={() => { onRemovePicked(); setSheet(null); }}
+        more={sheet === 'right'} onMore={() => setSheet(sheet === 'right' ? null : 'right')} onWords={editWords} onClips={onClips} onFinish={onFinish} finishing={Boolean(finishing)}>
+        <nav className="rail" aria-label="Tools">
+          {TOOLS.map(([id, name, icon]) => (
+            <button key={id} type="button" className="su-tb" data-tool={tool === id && !away ? 'on' : undefined} aria-pressed={tool === id && !away} onClick={() => pick(id)}><SuIcon name={icon} size={17} />{name}</button>
+          ))}
+          <button type="button" className="su-tb r-split" title="Split at the playhead (S)" onClick={ed.handleSplit}><SuIcon name="split" size={17} />Split</button>
+          <button type="button" className="su-tb r-fixes" aria-pressed={sheet === 'right'} onClick={() => setSheet(sheet === 'right' ? null : 'right')}><SuIcon name="wand" size={17} />Fixes</button>
+        </nav>
+      </EditorBar>
     </div>
   );
 }

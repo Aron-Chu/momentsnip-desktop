@@ -1,10 +1,10 @@
+import './canvasFilter';
 import { highlightOf, inkFor, withAlpha } from './colour';
 import { fxSpec, lookFilter, lookTints } from './fx/catalog';
 import { drawFx } from './fx/draw';
 import { drawTransition, needsHold } from './fx/transitions';
 import {
   CAPTION_SAFE_ZONE,
-  CaptionLine,
   CaptionStyle,
   ColorLook,
   EditorEffect,
@@ -25,7 +25,9 @@ import {
   maskProfanity,
   outputTimeToSourceTime,
   segmentOutputSpans,
+  shownCaption,
   stackedBands,
+  totalOutputDuration,
 } from './model';
 import { CAPTION_FONTS, captionFace } from './captionFonts';
 import { drawnOrder, flowOf, wordsOf, wrapWords, type FlowPiece } from './textFlow';
@@ -418,9 +420,7 @@ function drawCaptions(
 ): void {
   if (!state.captions.enabled || state.captions.lines.length === 0) return;
 
-  const activeLine: CaptionLine | undefined = state.captions.lines.find(
-    (line) => outputTime >= line.start && outputTime <= line.end && line.text.trim(),
-  );
+  const activeLine = shownCaption(state.captions.lines, outputTime);
   if (!activeLine) return;
 
   const scaleFactor = width / 1080;
@@ -1188,7 +1188,7 @@ export function renderCompositeFrame(
   }
   const fps = state.fps || 30;
   const highlight = state.captions.highlightColor;
-  drawFx(ctx, width, height, state.effects, outputTime, fps, 'picture', highlight, options.filterScale);
+  drawFx(ctx, width, height, state.effects, outputTime, fps, 'picture', highlight, options.filterScale, totalOutputDuration(state));
   const vignette = clamp(state.adjust?.vignette ?? 0, 0, 1);
   if (vignette > 0) drawVignette(ctx, width, height, vignette);
   const grain = clamp(state.adjust?.grain ?? 0, 0, 1);

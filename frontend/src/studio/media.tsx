@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { renderCompositeFrame } from '../features/quickEditor/canvasRenderer';
 import {
@@ -84,7 +84,8 @@ export type DemoFrames = { a: HTMLCanvasElement; b: HTMLCanvasElement; key: numb
 /** Two small stills to show effects on: the frame on screen, and a closer, turned one to cut to. */
 export function useDemoFrames(videoEl: HTMLVideoElement | null, sourceUrl: string | null): DemoFrames {
   const [frames, setFrames] = useState<DemoFrames>(null);
-  useEffect(() => {
+  // Taken before the page is first drawn where there is a picture already, so nothing opens empty.
+  useLayoutEffect(() => {
     setFrames(null);
     if (!videoEl || !sourceUrl) return;
     let key = 0;
@@ -108,7 +109,8 @@ export function useDemoFrames(videoEl: HTMLVideoElement | null, sourceUrl: strin
       setFrames({ a, b, key });
     };
     const soon = () => { window.clearTimeout(wait); wait = window.setTimeout(take, 180); };
-    soon();
+    take();
+    if (!key) soon();
     videoEl.addEventListener('seeked', soon);
     videoEl.addEventListener('loadeddata', soon);
     return () => {
@@ -140,6 +142,9 @@ export type Demo =
   | { kind: 'caption'; id: QuickEditorState['captions']['style']; zoom?: number }
   | { kind: 'look'; id: QuickEditorState['colorLook'] };
 
+/** One full-size canvas for every cut tile; each paint draws both of its frames. */
+let cutStage: HTMLCanvasElement | null = null;
+
 function paintDemo(canvas: HTMLCanvasElement, demo: Demo, state: QuickEditorState, frames: NonNullable<DemoFrames>, p: number): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -163,9 +168,15 @@ function paintDemo(canvas: HTMLCanvasElement, demo: Demo, state: QuickEditorStat
   }
   if (demo.kind === 'cut') {
     const edit = { ...bare(state, 2), segments: [piece('tile-a', 0, 1), piece('tile-b', 1, 2, demo.id)] };
-    // The renderer holds the last frame before a cut, so that frame is drawn first.
-    draw(frames.a, edit, 0.98);
-    draw(frames.b, edit, 1 + Math.min(0.999, p) * TRANSITION_SECONDS);
+    // The renderer keeps the frame before a cut only on a canvas of the output's own size, so a cut is drawn there and shrunk.
+    cutStage ??= document.createElement('canvas');
+    if (cutStage.width !== width || cutStage.height !== height) Object.assign(cutStage, { width, height });
+    const big = cutStage.getContext('2d');
+    if (!big) return;
+    renderCompositeFrame(big, frames.a, frames.a.width, frames.a.height, edit, 0.98);
+    renderCompositeFrame(big, frames.b, frames.b.width, frames.b.height, edit, 1 + Math.min(0.999, p) * TRANSITION_SECONDS);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(cutStage, 0, 0, canvas.width, canvas.height);
     return;
   }
   const edit = {
@@ -176,6 +187,8 @@ function paintDemo(canvas: HTMLCanvasElement, demo: Demo, state: QuickEditorStat
 }
 
 const REST = 0.45;
+/** Cuts move fastest at the start. Later than this, a whip pan or a glitch is over and its still looks like the plain picture. */
+const REST_CUT = 0.15;
 /** Far enough in that the second word is lit. */
 const REST_CAPTION = 0.7;
 
@@ -250,7 +263,7 @@ export const Tile = memo(function Tile({ demo, state, frames, name, note, presse
     const paint = (p: number) => {
       try { paintDemo(el, demo, state, frames, p); } catch { /* A tile that can't draw keeps its name and still works. */ }
     };
-    if (!live || demo.kind === 'look' || prefersReducedMotion()) { paint(demo.kind === 'caption' ? REST_CAPTION : REST); return; }
+    if (!live || demo.kind === 'look' || prefersReducedMotion()) { paint(demo.kind === 'caption' ? REST_CAPTION : demo.kind === 'cut' ? REST_CUT : REST); return; }
     const long = demo.kind === 'cut' ? 900 : demo.kind === 'caption' ? 1200 : Math.max(700, demo.seconds * 1000);
     const rest = demo.kind === 'cut' ? 350 : 200;
     const from = performance.now();

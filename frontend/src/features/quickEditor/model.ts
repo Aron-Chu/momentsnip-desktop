@@ -963,22 +963,20 @@ export function maskProfanity(text: string): string {
   return masked;
 }
 
-function parseTimestampToSeconds(raw: string): number {
-  const cleaned = raw.trim().replace(',', '.');
-  const parts = cleaned.split(':');
-  if (parts.length === 3) {
-    const h = Number.parseFloat(parts[0]) || 0;
-    const m = Number.parseFloat(parts[1]) || 0;
-    const s = Number.parseFloat(parts[2]) || 0;
-    return h * 3600 + m * 60 + s;
-  }
-  if (parts.length === 2) {
-    const m = Number.parseFloat(parts[0]) || 0;
-    const s = Number.parseFloat(parts[1]) || 0;
-    return m * 60 + s;
-  }
-  return Number.parseFloat(cleaned) || 0;
+/** Seconds, or null for what is no time. One without end would be saved with the edit, which could then never be opened. */
+function parseTimestampToSeconds(raw: string): number | null {
+  const at = /^(-)?(?:(?:(\d{1,3}):)?(\d{1,3}):)?(\d{1,6}(?:[.,]\d+)?)$/.exec(raw.trim());
+  if (!at) return null;
+  const seconds = Number(at[2] ?? 0) * 3600 + Number(at[3] ?? 0) * 60 + Number(at[4].replace(',', '.'));
+  return at[1] ? -seconds : seconds;
 }
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '', rlm: '', '#39': "'", '#34': '"' };
+/** The words alone: marks for italics, colors, places and voices are for a player and would be drawn as they stand. */
+const spokenText = (text: string): string => text
+  .replace(/<\/?[a-z][^<>]*>|<[\d:.]+>|\{\\[^{}]*\}/gi, '')
+  .replace(/&(amp|lt|gt|quot|apos|nbsp|lrm|rlm|#39|#34);/g, (_, name: string) => ENTITIES[name])
+  .replace(/\s+/g, ' ').trim();
 
 function formatSeconds(seconds: number, decimalSep: ',' | '.'): string {
   const safe = Math.max(0, seconds);
@@ -1021,19 +1019,80 @@ function spreadWordsByLength(texts: string[], start: number, end: number): Capti
   });
 }
 
+/** A word as it is heard: capitals and punctuation don't make it another word. */
+const heardAs = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') || text;
+
+/** The longest run of words both lists have in the same order, as pairs of places. */
+function sameWords(before: string[], after: string[]): Array<[number, number]> {
+  const longest = Array.from({ length: before.length + 1 }, () => new Array<number>(after.length + 1).fill(0));
+  for (let i = before.length - 1; i >= 0; i -= 1) {
+    for (let j = after.length - 1; j >= 0; j -= 1) {
+      longest[i][j] = before[i] === after[j] ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
+    }
+  }
+  const pairs: Array<[number, number]> = [];
+  for (let i = 0, j = 0; i < before.length && j < after.length; ) {
+    if (before[i] === after[j]) pairs.push([i++, j++]);
+    else if (longest[i + 1][j] >= longest[i][j + 1]) i += 1;
+    else j += 1;
+  }
+  return pairs;
+}
+
+/** A word added where there is less quiet than this shares the time of the word beside it. */
+const MIN_ADDED_WORD_SECONDS = 0.1;
+
 /**
- * New text for a caption line that keeps its word timings: the same number of words keeps
- * each word's time with the new spelling, any other count shares the line's time by length.
+ * New text for a caption line that keeps its word timings. A word that didn't change keeps its own
+ * time, so cuts and bleeps still find it. Changed words take the time of the words they replaced,
+ * and added ones the quiet where they were typed.
  */
 export function retimeEditedLine(line: CaptionLine, text: string): CaptionLine {
-  if (!line.words) return { ...line, text };
+  const old = line.words;
+  if (!old) return { ...line, text };
   const texts = text.trim().split(/\s+/).filter(Boolean);
   // Cleared text keeps no word list, so a later cut leaves the empty line alone.
   if (texts.length === 0) return { ...line, text, words: undefined };
-  const words =
-    texts.length === line.words.length
-      ? line.words.map((w, i) => ({ ...w, text: texts[i] }))
-      : spreadWordsByLength(texts, line.start, line.end);
+
+  const before = old.map((w) => heardAs(w.text));
+  const after = texts.map(heardAs);
+  let same = sameWords(before, after);
+  // With the same count, each word goes by its place, unless one went out and another came in.
+  if (before.length === after.length && same.length < before.filter((w, i) => w === after[i]).length + 2) same = [];
+
+  const words: CaptionWord[] = [];
+  let i = 0;
+  let j = 0;
+  for (const [keptOld, keptNew] of [...same, [old.length, texts.length]]) {
+    const gone = old.slice(i, keptOld);
+    const added = texts.slice(j, keptNew);
+    const next: CaptionWord | undefined = old[keptOld];
+    let kept: CaptionWord | undefined = next && { ...next, text: texts[keptNew] };
+    if (gone.length === added.length) {
+      words.push(...gone.map((w, n) => ({ ...w, text: added[n] })));
+    } else if (gone.length > 0) {
+      if (added.length > 0) words.push(...spreadWordsByLength(added, gone[0].start, gone[gone.length - 1].end));
+    } else {
+      let from = words.length > 0 ? words[words.length - 1].end : line.start;
+      let to = next ? next.start : line.end;
+      if (to - from < MIN_ADDED_WORD_SECONDS * added.length) {
+        const beside = words.pop();
+        if (beside) {
+          from = beside.start;
+          to = Math.max(to, beside.end);
+          added.unshift(beside.text);
+        } else if (kept) {
+          to = kept.end;
+          added.push(kept.text);
+          kept = undefined;
+        }
+      }
+      words.push(...spreadWordsByLength(added, from, to));
+    }
+    if (kept) words.push(kept);
+    i = keptOld + 1;
+    j = keptNew + 1;
+  }
   return { ...line, text, words };
 }
 
@@ -1066,11 +1125,13 @@ export function fixCaptionWord(
   return { ...state, captions: { ...state.captions, lines } };
 }
 
-export function parseSrt(srtText: string): CaptionLine[] {
+/** The captions in an SRT, and how many were left out because they end before they start. */
+export function readSrt(srtText: string): { lines: CaptionLine[]; backwards: number } {
   const normalized = srtText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-  if (!normalized) return [];
+  if (!normalized) return { lines: [], backwards: 0 };
   const blocks = normalized.split(/\n{2,}/);
   const lines: CaptionLine[] = [];
+  let backwards = 0;
 
   for (const block of blocks) {
     const rows = block
@@ -1088,10 +1149,18 @@ export function parseSrt(srtText: string): CaptionLine[] {
 
     const [rawStart, rawEndPart] = timeRow.split('-->');
     const rawEnd = rawEndPart.trim().split(/\s+/)[0];
-    const start = parseTimestampToSeconds(rawStart);
-    const end = Math.max(start + 0.05, parseTimestampToSeconds(rawEnd));
-    const text = rows.slice(timeRowIndex + 1).join(' ').trim();
+    const from = parseTimestampToSeconds(rawStart);
+    const to = parseTimestampToSeconds(rawEnd);
+    if (from === null || to === null || to < 0) continue;
+    const text = spokenText(rows.slice(timeRowIndex + 1).join(' '));
     if (!text) continue;
+    if (to <= from) {
+      backwards += 1;
+      continue;
+    }
+    const start = Math.max(0, from);
+    if (to <= start) continue;
+    const end = Math.max(start + 0.05, to);
 
     lines.push({
       id: nextEditorId('cap'),
@@ -1101,18 +1170,22 @@ export function parseSrt(srtText: string): CaptionLine[] {
       words: splitCaptionWords(text, start, end),
     });
   }
-  return lines;
+  return { lines, backwards };
 }
 
-export function parseVtt(vttText: string): CaptionLine[] {
+export const parseSrt = (srtText: string): CaptionLine[] => readSrt(srtText).lines;
+
+export function readVtt(vttText: string): { lines: CaptionLine[]; backwards: number } {
   const normalized = vttText
     .replace(/^\uFEFF/, '')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .replace(/^WEBVTT[^\n]*\n?/i, '')
     .trim();
-  return parseSrt(normalized);
+  return readSrt(normalized);
 }
+
+export const parseVtt = (vttText: string): CaptionLine[] => readVtt(vttText).lines;
 
 export function serializeSrt(lines: CaptionLine[], shouldMaskProfanity = false): string {
   const sorted = lines.filter((l) => l.text.trim()).sort((a, b) => a.start - b.start);
@@ -1176,7 +1249,8 @@ export function regroupWordsToLines(
   return lines;
 }
 
-const PRESET_STORAGE_KEY = 'replayforge.quickEditor.channelPresets.v1';
+/** The Windows app keeps the older name, so what people already saved there still loads. */
+const PRESET_STORAGE_KEY = import.meta.env?.MODE === 'desktop' ? 'replayforge.quickEditor.channelPresets.v1' : 'tiltup.quickEditor.channelPresets.v1';
 
 export const channelPresetsStorage = {
   load(): ChannelLayoutPreset[] {
@@ -1546,6 +1620,21 @@ export function shiftTimelineItem(
       sfxCues: state.audio.sfxCues.map((c) => (c.id === ref.id ? { ...c, time: c.time + d } : c)),
     },
   };
+}
+
+/** Where an item shows: a freeze where playback puts it, anything else at its own start. */
+export function shownItemStart(state: QuickEditorState, ref: TimelineItemRef): number | null {
+  return (ref.kind === 'effect'
+    ? getSortedFreezeEffects(state.effects, state.segments).find((f) => f.effect.id === ref.id)?.outputStart
+    : undefined) ?? timelineItemStart(state, ref);
+}
+
+/** Moves one timeline item so that it shows at `to`, so a freeze lands where it was sent. */
+export function moveItemTo(state: QuickEditorState, ref: TimelineItemRef, to: number): QuickEditorState {
+  const shown = shownItemStart(state, ref);
+  const start = timelineItemStart(state, ref);
+  if (shown === null || start === null || Math.abs(to - shown) < 0.0005) return state;
+  return followFreezes(state, shiftTimelineItem(state, ref, to - start));
 }
 
 /** Pulls `t` onto the nearest target within `threshold` seconds. */
@@ -2114,13 +2203,27 @@ export function setClipEdge(state: QuickEditorState, segmentId: string, edge: 's
   return retimeSegments(state, updateSegment(state.segments, segmentId, patch)).state;
 }
 
+/** The caption on show at `t`. Where two overlap it is the one that started last, so a new line is never hidden by an older one. */
+export function shownCaption(lines: readonly CaptionLine[], t: number): CaptionLine | undefined {
+  let shown: CaptionLine | undefined;
+  for (const line of lines) if (t >= line.start && t <= line.end && line.text.trim() && (!shown || line.start >= shown.start)) shown = line;
+  return shown;
+}
+
 /** How long a typed caption stays up: long enough to read, never past the end. */
 export function typedCaption(state: QuickEditorState, at: number, text: string): { state: QuickEditorState; id: string } {
   const total = totalOutputDuration(state);
   const length = Math.min(total, clamp(text.length / 14, 1.8, 6));
-  const start = Number(clamp(at, 0, Math.max(0, total - length)).toFixed(2));
-  const line: CaptionLine = { id: nextEditorId('cap'), start, end: Number((start + length).toFixed(2)), text };
-  const lines = [...state.captions.lines, line].sort((a, b) => a.start - b.start);
+  // Near the end there may be no time to read it, so it starts earlier, but not over a line that's already there.
+  const free = Math.max(0, ...state.captions.lines.filter((l) => l.start < at).map((l) => Math.min(l.end, at)));
+  const from = clamp(Math.min(at, Math.max(total - length, free)), 0, Math.max(0, total - 0.4));
+  // Rounded down, never up: a line that starts after the frame on show can't be seen until the video plays.
+  const start = Math.floor(from * 100 + 1e-6) / 100;
+  // The next line ends this one, and this one ends the typed line it starts in. A line with its words timed keeps them.
+  const next = Math.min(total, ...state.captions.lines.filter((l) => l.start >= start + 0.4).map((l) => l.start));
+  const line: CaptionLine = { id: nextEditorId('cap'), start, end: Number(Math.min(next, start + length).toFixed(2)), text };
+  const before = state.captions.lines.map((l) => (!l.words?.length && l.start <= start - 0.3 && l.end > start ? { ...l, end: start } : l));
+  const lines = [...before, line].sort((a, b) => a.start - b.start);
   return { id: line.id, state: { ...state, captions: { ...state.captions, enabled: true, lines } } };
 }
 

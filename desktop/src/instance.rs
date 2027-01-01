@@ -23,6 +23,7 @@ const ERROR_PIPE_BUSY: i32 = 231;
 const MAX: usize = 4096;
 const FOCUS: &[u8] = &[0];
 const EDITOR: &[u8] = &[1];
+const LIBRARY: &[u8] = &[2];
 
 pub fn editor_requested(mut args: impl Iterator<Item = std::ffi::OsString>) -> bool {
     args.next().as_deref() == Some(std::ffi::OsStr::new("--tiltup")) && args.next().is_none()
@@ -208,14 +209,25 @@ fn read_message(pipe: &mut File, timeout: Duration) -> Option<Vec<u8>> {
 fn forward(
     name: &str,
     me: &Identity,
-    selection: Option<&bridge::Selection>,
+    selection: Option<&bridge::Request>,
     editor: bool,
-) -> Option<()> {
+) -> Option<bridge::Answer> {
+    let wait = if matches!(selection, Some(bridge::Request::Saved(_))) {
+        26
+    } else {
+        9
+    };
     let bytes = match selection {
         Some(data) => serde_json::to_vec(data).ok()?,
         None if editor => EDITOR.to_vec(),
         None => FOCUS.to_vec(),
     };
+    send(name, me, &bytes, wait).ok()
+}
+
+/// `Err(true)` when no Desktop is running, `Err(false)` when it didn't answer in time.
+fn send(name: &str, me: &Identity, bytes: &[u8], wait: u64) -> Result<bridge::Answer, bool> {
+    const FILE_NOT_FOUND: i32 = 2;
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         // Anonymous quality-of-service prevents server impersonation.
@@ -226,28 +238,73 @@ fn forward(
             .open(name)
         {
             Ok(mut pipe) if peer(&pipe, false, me) => {
-                if pipe.write(&bytes).ok()? != bytes.len() {
-                    return None;
+                if pipe.write(bytes).map_err(|_| false)? != bytes.len() {
+                    return Err(false);
                 }
-                return (read_message(&mut pipe, Duration::from_secs(9))? == [1]).then_some(());
+                let reply = read_message(&mut pipe, Duration::from_secs(wait)).ok_or(false)?;
+                return (reply.len() == 1).then(|| reply[0].into()).ok_or(false);
             }
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && Instant::now() < deadline => {
                 thread::sleep(Duration::from_millis(30))
             }
-            _ => return None,
+            Err(e) => return Err(e.raw_os_error() == Some(FILE_NOT_FOUND)),
+            _ => return Err(false),
         }
+    }
+}
+
+/// What came of an earlier clip. This never starts Desktop, and it waits here while the
+/// person is still choosing, so Chrome doesn't have to start a process a second.
+pub fn ask(message: &[u8]) -> bridge::Answer {
+    identity(unsafe { GetCurrentProcessId() })
+        .and_then(|me| Some((pipe_name(&me)?, me)))
+        .map_or(bridge::Answer::No, |(name, me)| {
+            follow(&name, &me, message, Duration::from_secs(20))
+        })
+}
+
+/// The library got something while no window had a part in it. One that is open shows it. This starts nothing.
+pub fn library_changed() {
+    if let Some(me) = identity(unsafe { GetCurrentProcessId() })
+        && let Some(name) = pipe_name(&me)
+    {
+        let _ = send(&name, &me, LIBRARY, 3);
+    }
+}
+
+fn follow(name: &str, me: &Identity, message: &[u8], patience: Duration) -> bridge::Answer {
+    let start = Instant::now();
+    let mut missing: Option<Instant> = None;
+    let mut last = bridge::Answer::Busy;
+    loop {
+        match send(name, me, message, 3) {
+            Ok(answer @ (bridge::Answer::Waiting | bridge::Answer::Busy)) => {
+                last = answer;
+                missing = None;
+            }
+            Ok(answer) => return answer,
+            // Desktop closed, or is only just starting.
+            Err(true) => {
+                if missing.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2) {
+                    return bridge::Answer::No;
+                }
+            }
+            // It is handling something else.
+            Err(false) => missing = None,
+        }
+        if start.elapsed() >= patience {
+            return last;
+        }
+        thread::sleep(Duration::from_millis(400));
     }
 }
 
 pub struct Listener(File, Identity);
 
-pub fn claim(selection: Option<&bridge::Selection>, editor: bool) -> Listener {
-    let me =
-        identity(unsafe { GetCurrentProcessId() }).expect("Could not identify the desktop process");
-    let name = pipe_name(&me).expect("Could not identify the Windows desktop");
+fn create(name: &str) -> Handle {
     let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
     // Exclusive first instance, duplex, message mode, reject remote clients.
-    let handle = unsafe {
+    unsafe {
         CreateNamedPipeW(
             wide.as_ptr(),
             0x80003,
@@ -258,20 +315,52 @@ pub fn claim(selection: Option<&bridge::Selection>, editor: bool) -> Listener {
             0,
             std::ptr::null(),
         )
-    };
+    }
+}
+
+pub fn claim(selection: Option<&bridge::Request>, editor: bool) -> Listener {
+    let me =
+        identity(unsafe { GetCurrentProcessId() }).expect("Could not identify the desktop process");
+    let name = pipe_name(&me).expect("Could not identify the Windows desktop");
+    let handle = create(&name);
     if handle as isize == -1 {
-        let accepted = forward(&name, &me, selection, editor).is_some();
+        let answer = forward(&name, &me, selection, editor).unwrap_or(bridge::Answer::No);
         if selection.is_some() {
-            bridge::acknowledge(accepted);
+            bridge::acknowledge(answer);
         }
-        std::process::exit(if accepted { 0 } else { 1 });
+        std::process::exit(i32::from(answer != bridge::Answer::Opened));
     }
     Listener(unsafe { File::from_raw_handle(handle) }, me)
 }
 
-fn route(app: &AppHandle, id: u64, request: &[u8]) -> Option<()> {
+/// The same handoff arriving twice opens once. A clip the person kept out, or one that
+/// couldn't open, starts over.
+fn again(session: &crate::Session, request: &bridge::Request) -> Option<bridge::Answer> {
+    let bridge::Request::Saved(clip) = request else {
+        return None;
+    };
+    match session.fate(clip.ticket()?) {
+        bridge::Answer::Opened => Some(bridge::Answer::Opened),
+        bridge::Answer::Waiting | bridge::Answer::Busy => Some(bridge::Answer::Waiting),
+        _ => None,
+    }
+}
+
+fn route(app: &AppHandle, id: u64, request: &[u8]) -> Option<bridge::Answer> {
     if request == EDITOR {
-        return crate::handoff::open_direct(app).ok();
+        return crate::handoff::open_direct(app)
+            .ok()
+            .map(|_| bridge::Answer::Opened);
+    }
+    if request == LIBRARY {
+        if let Some(changed) = &lock(&app.state::<Shared>()).library_changed {
+            let _ = changed.send(());
+        }
+        return Some(bridge::Answer::Opened);
+    }
+    // Chrome asks from a page the person is looking at. The window stays where it is.
+    if let Some(ticket) = bridge::asked(request) {
+        return Some(lock(&app.state::<Shared>()).fate(&ticket));
     }
     let data = if request == FOCUS {
         None
@@ -292,6 +381,7 @@ fn route(app: &AppHandle, id: u64, request: &[u8]) -> Option<()> {
                 .build()
                 .ok()?;
             crate::blend_caption(&main);
+            crate::fit(&main);
             crate::dropped::listen(&main);
             main
         }
@@ -300,23 +390,26 @@ fn route(app: &AppHandle, id: u64, request: &[u8]) -> Option<()> {
     let _ = window.show();
     let _ = window.set_focus();
     let Some(data) = data else {
-        return Some(());
+        return Some(bridge::Answer::Opened);
     };
     // An idle trimmer can review the next URL alongside a previous edit.
     // show_editor still protects the active editor against replacement.
     let state = app.state::<Shared>();
+    if let Some(answer) = again(&lock(&state), &data) {
+        return Some(answer);
+    }
     let deadline = Instant::now() + Duration::from_secs(4);
     let (tx, rx) = std::sync::mpsc::channel();
-    let channel = loop {
+    let (channel, review) = loop {
         let mut session = lock(&state);
         // A retained input also exists on Home for Resume trim. The UI checks
         // the active screen before acknowledging a link and keeps that input.
         if session.cancel.is_some() || session.picking || session.transfer.is_some() {
-            return None;
+            return Some(bridge::Answer::Busy);
         }
         if let Some(channel) = session.receiver.clone() {
             session.response = Some((id, tx));
-            break channel;
+            break (channel, session.review(id, data));
         }
         drop(session);
         if Instant::now() >= deadline {
@@ -324,13 +417,41 @@ fn route(app: &AppHandle, id: u64, request: &[u8]) -> Option<()> {
         }
         thread::sleep(Duration::from_millis(50));
     };
-    let accepted = channel.send((id, data)).is_ok()
-        && rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false);
-    lock(&state).response = None;
-    accepted.then_some(())
+    let wait = if matches!(review, bridge::Review::Saved { .. }) {
+        20
+    } else {
+        3
+    };
+    let answer = channel
+        .send((id, review))
+        .ok()
+        .and_then(|()| rx.recv_timeout(Duration::from_secs(wait)).ok())
+        .unwrap_or(bridge::Answer::No);
+    let mut session = lock(&state);
+    session.response = None;
+    // Chrome has its answer. A clip the person is still deciding about stays, and nothing else does.
+    if answer != bridge::Answer::Waiting {
+        session.waiting_clip.take_if(|(ticket, _)| *ticket == id);
+        session.settle(
+            id,
+            if answer == bridge::Answer::Opened {
+                answer
+            } else {
+                bridge::Answer::No
+            },
+        );
+    }
+    Some(answer)
 }
 
 pub fn serve(listener: Listener, app: AppHandle) {
+    listen(listener, move |id, message| route(&app, id, message));
+}
+
+fn listen(
+    listener: Listener,
+    mut answer_to: impl FnMut(u64, &[u8]) -> Option<bridge::Answer> + Send + 'static,
+) {
     thread::spawn(move || {
         let Listener(mut pipe, me) = listener;
         let handle = pipe.as_raw_handle();
@@ -350,11 +471,12 @@ pub fn serve(listener: Listener, app: AppHandle) {
                     _ => break,
                 }
             }
-            let accepted = peer(&pipe, true, &me)
-                && read_message(&mut pipe, Duration::from_secs(1))
-                    .and_then(|msg| route(&app, id, &msg))
-                    .is_some();
-            if pipe.write_all(&[u8::from(accepted)]).is_ok() {
+            let answer = peer(&pipe, true, &me)
+                .then(|| read_message(&mut pipe, Duration::from_secs(1)))
+                .flatten()
+                .and_then(|msg| answer_to(id, &msg))
+                .unwrap_or(bridge::Answer::No);
+            if pipe.write_all(&[answer as u8]).is_ok() {
                 // Disconnect discards unread output. The bounded client closes
                 // its endpoint once it consumes our one-byte reply.
                 let _ = read_message(&mut pipe, Duration::from_millis(500));
@@ -377,6 +499,85 @@ mod tests {
         assert!(!check(&["--tiltup", "video.mp4"]));
         assert!(!check(&["--review-selection", "--tiltup"]));
         assert!(!check(&["chrome-extension://invalid/", "--tiltup"]));
+    }
+
+    /// The real pipe with a stand-in for the window: the first clip opens, later ones wait.
+    #[test]
+    fn a_clip_opens_once_and_chrome_can_follow_it() {
+        use bridge::Answer;
+        use std::sync::{Arc, Mutex};
+        let me = || identity(unsafe { GetCurrentProcessId() }).unwrap();
+        let name = format!(r"\\.\pipe\Momentsnip-test-{}", std::process::id());
+        let clip = |ticket: &str| {
+            serde_json::to_vec(
+                &serde_json::json!({"version":2,"path":r"C:\Downloads\a.mp4",
+                "size":42,"sha256":"ca".repeat(32),"ticket":ticket.repeat(32)}),
+            )
+            .unwrap()
+        };
+        let question = |ticket: &str| {
+            serde_json::to_vec(&serde_json::json!({"version":2,"ticket":ticket.repeat(32)}))
+                .unwrap()
+        };
+        let soon = Duration::from_millis(1);
+        // Nothing is running, and asking starts nothing.
+        assert_eq!(
+            follow(&name, &me(), &question("a"), Duration::from_secs(5)),
+            Answer::No
+        );
+        let session = Arc::new(Mutex::new(crate::Session::default()));
+        let opened = Arc::new(Mutex::new(0));
+        let handle = create(&name);
+        assert!(handle as isize != -1);
+        let (state, count) = (session.clone(), opened.clone());
+        listen(
+            Listener(unsafe { File::from_raw_handle(handle) }, me()),
+            move |id, message| {
+                let mut app = state.lock().unwrap();
+                if let Some(ticket) = bridge::asked(message) {
+                    return Some(app.fate(&ticket));
+                }
+                let request = bridge::validate(message)?;
+                if let Some(answer) = again(&app, &request) {
+                    return Some(answer);
+                }
+                app.review(id, request);
+                let mut count = count.lock().unwrap();
+                *count += 1;
+                if *count == 1 {
+                    app.settle(id, Answer::Opened);
+                    return Some(Answer::Opened);
+                }
+                app.settle(id, Answer::Waiting);
+                app.held = Some(id);
+                Some(Answer::Waiting)
+            },
+        );
+        let post = |ticket| send(&name, &me(), &clip(ticket), 3).unwrap();
+        // Chrome lost the first answer and sends the same handoff again.
+        assert_eq!([post("a"), post("a")], [Answer::Opened; 2]);
+        assert_eq!(*opened.lock().unwrap(), 1);
+        assert_eq!([post("b"), post("b")], [Answer::Waiting; 2]);
+        assert_eq!(*opened.lock().unwrap(), 2);
+        assert_eq!(follow(&name, &me(), &question("b"), soon), Answer::Waiting);
+        // The question waits with the person, and hears the answer.
+        let (asked_name, asked_me, bytes) = (name.clone(), me(), question("b"));
+        let waiting =
+            thread::spawn(move || follow(&asked_name, &asked_me, &bytes, Duration::from_secs(20)));
+        thread::sleep(Duration::from_millis(300));
+        let held = session.lock().unwrap().held.unwrap();
+        session.lock().unwrap().settle(held, Answer::Opened);
+        assert_eq!(waiting.join().unwrap(), Answer::Opened);
+        assert_eq!(post("b"), Answer::Opened);
+        assert_eq!(*opened.lock().unwrap(), 2);
+        // Kept out: asking says so, and sending again asks the person again.
+        assert_eq!(post("c"), Answer::Waiting);
+        let held = session.lock().unwrap().held.unwrap();
+        session.lock().unwrap().answered(held, false, None);
+        assert_eq!(follow(&name, &me(), &question("c"), soon), Answer::Kept);
+        assert_eq!(post("c"), Answer::Waiting);
+        assert_eq!(*opened.lock().unwrap(), 4);
+        assert_eq!(follow(&name, &me(), &question("d"), soon), Answer::No);
     }
 
     #[test]

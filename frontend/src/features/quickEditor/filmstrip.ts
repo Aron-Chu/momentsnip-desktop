@@ -1,13 +1,12 @@
+import { pictured, sourceVideo } from './SourceVideo';
+
 /** One decoder and one bounded contact sheet per mounted source. */
 export function mountFilmstrip(canvas: HTMLCanvasElement, url: string): () => void {
   const ctx = canvas.getContext('2d');
   const sheet = document.createElement('canvas');
   const stills = sheet.getContext('2d');
   if (!ctx || !stills) return () => {};
-  const video = document.createElement('video');
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = 'auto';
+  const [video, remove] = sourceVideo();
   let count = 0,
     captured = 0,
     tile = 0,
@@ -56,9 +55,11 @@ export function mountFilmstrip(canvas: HTMLCanvasElement, url: string): () => vo
     watchSeek();
     video.currentTime = (0.5 / count) * video.duration;
   }
-  function capture() {
+  async function capture() {
     if (stopped) return;
     try {
+      await pictured(video);
+      if (stopped) return;
       const w = video.videoWidth,
         h = video.videoHeight,
         sw = Math.min(w, (h * tile) / sheet.height),
@@ -81,8 +82,7 @@ export function mountFilmstrip(canvas: HTMLCanvasElement, url: string): () => vo
     video.removeEventListener('loadeddata', start);
     video.removeEventListener('seeked', capture);
     video.removeEventListener('error', release);
-    video.removeAttribute('src');
-    video.load();
+    remove();
   }
   const observer = new ResizeObserver(paint);
   observer.observe(canvas);

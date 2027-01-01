@@ -71,7 +71,7 @@ for name in ("momentsnip-desktop.exe", "momentsnip-mcp.exe", "momentsnip-curl.ex
 icon = (ROOT / "icons/tiltup.png").read_bytes()
 width, height = struct.unpack(">II", icon[16:24])
 files["tiltup.ico"] = struct.pack("<HHHBBBBHHII", 0, 1, 1, width, height, 0, 0, 1, 32, len(icon), 22) + icon
-for name in ("LICENSE-MARK.txt", "OFL-Nunito.txt", "LOCAL-MCP.md", "tiltup-shortcut.ps1", "START-HERE.md"):
+for name in ("LICENSE-MARK.txt", "OFL-Nunito.txt", "LOCAL-MCP.md", "tiltup-shortcut.ps1", "START-HERE.md", "PRIVACY.md"):
     files[name] = (ROOT / name).read_bytes()
 files["MEDIA-NOTICE.txt"] = (ROOT.parent / "frontend/src/beta/MEDIA-NOTICE.txt").read_bytes()
 files["README.md"] = (ROOT / "README.md").read_bytes() + b"\n\nSee Notices/SOURCE.txt for source files.\n"

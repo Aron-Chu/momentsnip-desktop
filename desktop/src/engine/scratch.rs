@@ -20,6 +20,8 @@ const NO_ROOM: &str = "Couldn’t start saving. Check that the folder has free s
 
 pub struct Staging {
     folder: PathBuf,
+    /// The folder itself, open so nothing can take its place. See `hold`.
+    held: Option<fs::File>,
     lock: Option<fs::File>,
     note: Option<PathBuf>,
     _open: Open,
@@ -93,10 +95,29 @@ fn ours(name: &str) -> bool {
         .is_some_and(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+const REPARSE_POINT: u32 = 0x400;
+
+/// Opens a folder, never through a link, so that until this is closed nobody can
+/// move it away or put a link in its place. A folder people save to may be one
+/// that other accounts on the computer can change.
+fn hold(folder: &Path) -> std::io::Result<fs::File> {
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const SHARE_READ_WRITE: u32 = 3;
+    let open = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ_WRITE)
+        .custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT)
+        .open(folder)?;
+    let meta = open.metadata()?;
+    if !meta.is_dir() || meta.file_attributes() & REPARSE_POINT != 0 {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(open)
+}
+
 /// Opens a file only if nobody else has it open, and never through a link.
 fn alone(path: &Path) -> std::io::Result<fs::File> {
-    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    const REPARSE_POINT: u32 = 0x400;
     let file = fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
@@ -107,6 +128,28 @@ fn alone(path: &Path) -> std::io::Result<fs::File> {
         return Err(std::io::ErrorKind::InvalidInput.into());
     }
     Ok(file)
+}
+
+/// Locks a held folder. Windows only turns an empty folder into a link, so with a
+/// lock inside it stays the folder it was, and nobody else can take the lock out.
+fn lock_in(held: &fs::File, folder: &Path) -> std::io::Result<fs::File> {
+    let path = folder.join(LOCK);
+    let new = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(&path);
+    let made = new.is_ok();
+    let lock = new.or_else(|_| alone(&path))?;
+    if held.metadata()?.file_attributes() & REPARSE_POINT != 0 {
+        // It became one just before. What it leads to is somebody else's.
+        drop(lock);
+        if made {
+            let _ = fs::remove_file(&path);
+        }
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    Ok(lock)
 }
 
 impl Staging {
@@ -124,21 +167,22 @@ impl Staging {
         if let (Some(note), Some(path)) = (&note, folder.to_str()) {
             let _ = fs::write(note, path);
         }
+        if fs::create_dir(&folder).is_err() {
+            if let Some(note) = &note {
+                let _ = fs::remove_file(note);
+            }
+            return Err(NO_ROOM.into());
+        }
         let mut stage = Self {
             folder,
+            held: None,
             lock: None,
             note,
             _open: Open::new(),
         };
-        fs::create_dir(&stage.folder).map_err(|_| NO_ROOM)?;
-        stage.lock = Some(
-            fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .share_mode(0)
-                .open(stage.folder.join(LOCK))
-                .map_err(|_| NO_ROOM)?,
-        );
+        let held = hold(&stage.folder).map_err(|_| NO_ROOM)?;
+        stage.lock = Some(lock_in(&held, &stage.folder).map_err(|_| NO_ROOM)?);
+        stage.held = Some(held);
         Ok(stage)
     }
 
@@ -156,14 +200,28 @@ impl Drop for Staging {
         for wait in [0, 100, 400] {
             // A process that was just ended can hold its file for a moment.
             thread::sleep(Duration::from_millis(wait));
-            empty(&self.folder);
-            // The lock goes last, so a folder that can't be emptied yet still
-            // has one, and the next start can finish the job.
-            if only_the_lock(&self.folder) {
-                self.lock = None;
-                let _ = fs::remove_file(self.folder.join(LOCK));
+            if self.held.is_none() {
+                self.held = hold(&self.folder).ok();
             }
-            if fs::remove_dir(&self.folder).is_ok() || !self.folder.exists() {
+            if let (Some(held), None) = (&self.held, &self.lock) {
+                self.lock = lock_in(held, &self.folder).ok();
+            }
+            if self.held.is_some() && self.lock.is_some() {
+                empty(&self.folder);
+                // The lock goes last, so a folder that can't be emptied yet still
+                // has one, and the next start can finish the job.
+                if only_the_lock(&self.folder) {
+                    self.lock = None;
+                    let _ = fs::remove_file(self.folder.join(LOCK));
+                    // Windows won't remove a folder that is held. This one is
+                    // empty now, and removing a link leaves what it leads to.
+                    self.held = None;
+                    let _ = fs::remove_dir(&self.folder);
+                }
+            }
+            if fs::symlink_metadata(&self.folder)
+                .is_err_and(|why| why.kind() == std::io::ErrorKind::NotFound)
+            {
                 if let Some(note) = &self.note {
                     let _ = fs::remove_file(note);
                 }
@@ -204,12 +262,13 @@ fn clear(folder: &Path, unlocked: Duration) {
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(ours)
-        || !real_folder(folder)
     {
         return;
     }
-    let lock = match alone(&folder.join(LOCK)) {
-        Ok(lock) => Some(lock),
+    let Ok(held) = hold(folder) else { return };
+    match alone(&folder.join(LOCK)) {
+        // Taken again below, with a look at the folder itself.
+        Ok(_) => {}
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => {
             let old = |meta: fs::Metadata| {
                 meta.modified()
@@ -228,14 +287,17 @@ fn clear(folder: &Path, unlocked: Duration) {
             if !idle {
                 return;
             }
-            None
         }
         // A running copy has it.
         Err(_) => return,
+    }
+    let Ok(lock) = lock_in(&held, folder) else {
+        return;
     };
     drop(Staging {
         folder: folder.to_owned(),
-        lock,
+        held: Some(held),
+        lock: Some(lock),
         note: None,
         _open: Open::new(),
     });
@@ -399,6 +461,130 @@ mod tests {
         fs::remove_dir(holds.join("clip.d")).unwrap();
         fs::remove_dir(swapped.join(UNPACKED)).unwrap();
         fs::remove_dir(tmp.0.join(".momentsnip-0123456789abcdef")).unwrap();
+    }
+
+    /// Whoever can change the folder somebody saves to could otherwise wait for
+    /// the first pass, then put a link to that person's own files in its place.
+    #[test]
+    fn a_job_folder_can_not_be_swapped_while_it_is_cleared() {
+        let tmp = Dir::new("swap");
+        // The second file isn't ours, so clearing tries three times, over 500 ms.
+        let left = tmp.job(".momentsnip-0123456789abcdef", &["clip.mp4", "keep.txt"]);
+        let (folder, clock) = (left.clone(), Instant::now());
+        let clearing = thread::spawn(move || clear(&folder, Duration::ZERO));
+        while left.join("clip.mp4").exists() {
+            assert!(clock.elapsed() < Duration::from_secs(10));
+        }
+        let moved = tmp.0.join("moved");
+        while fs::rename(&left, &moved).is_err() {
+            assert!(clock.elapsed() < Duration::from_secs(10));
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(clock.elapsed() >= Duration::from_millis(500));
+        clearing.join().unwrap();
+        assert!(moved.join("keep.txt").exists());
+
+        let live = Staging::new(&tmp.0).unwrap();
+        assert!(fs::rename(live.folder(), tmp.0.join("live")).is_err());
+    }
+
+    /// Turns an existing folder into a junction, as another account could.
+    fn turn_into_a_link(folder: &Path, target: &Path) -> bool {
+        use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn DeviceIoControl(
+                file: *mut std::ffi::c_void,
+                code: u32,
+                input: *const u8,
+                input_len: u32,
+                output: *mut u8,
+                output_len: u32,
+                written: *mut u32,
+                overlapped: *mut u8,
+            ) -> i32;
+        }
+        const SET_REPARSE_POINT: u32 = 0x0009_00A4;
+        const MOUNT_POINT: u32 = 0xA000_0003;
+        const WRITE_ATTRIBUTES: u32 = 0x100;
+        let name: Vec<u8> = std::ffi::OsString::from(format!("\\??\\{}", target.display()))
+            .encode_wide()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let len = name.len() as u16;
+        let mut data = MOUNT_POINT.to_le_bytes().to_vec();
+        for n in [len + 12, 0, 0, len, len + 2, 0] {
+            data.extend(n.to_le_bytes());
+        }
+        data.extend(name);
+        data.extend([0; 4]);
+        let open = fs::OpenOptions::new()
+            .access_mode(WRITE_ATTRIBUTES)
+            .custom_flags(0x0200_0000 | OPEN_REPARSE_POINT)
+            .open(folder)
+            .unwrap();
+        let mut written = 0;
+        unsafe {
+            DeviceIoControl(
+                open.as_raw_handle().cast(),
+                SET_REPARSE_POINT,
+                data.as_ptr(),
+                data.len() as u32,
+                std::ptr::null_mut(),
+                0,
+                &mut written,
+                std::ptr::null_mut(),
+            ) != 0
+        }
+    }
+
+    #[test]
+    fn a_held_folder_can_not_be_turned_into_a_link_once_it_is_locked() {
+        let tmp = Dir::new("turned");
+        let precious = tmp.job("Videos", &["clip.mp4"]);
+        let empty = tmp.job(".momentsnip-0123456789abcdef", &[]);
+        let held = hold(&empty).unwrap();
+        // Holding alone doesn't stop it, which is why the lock comes first.
+        assert!(turn_into_a_link(&empty, &precious));
+        assert!(empty.join("clip.mp4").exists());
+        assert!(lock_in(&held, &empty).is_err());
+        assert!(!precious.join(LOCK).exists());
+        drop(Staging {
+            folder: empty.clone(),
+            held: Some(held),
+            lock: None,
+            note: None,
+            _open: Open::new(),
+        });
+        assert!(precious.join("clip.mp4").exists());
+
+        let live = Staging::new(&tmp.0).unwrap();
+        assert!(!turn_into_a_link(live.folder(), &precious));
+        let _ = fs::remove_dir(&empty);
+    }
+
+    #[test]
+    fn a_folder_that_became_a_link_is_not_cleared() {
+        let tmp = Dir::new("became");
+        let precious = tmp.job("Videos", &["clip.mp4", LOCK]);
+        let folder = tmp.0.join(".momentsnip-0123456789abcdef");
+        let made = Command::new("cmd.exe")
+            .args(["/c", "mklink", "/J"])
+            .arg(&folder)
+            .arg(&precious)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made.success());
+        drop(Staging {
+            folder: folder.clone(),
+            held: None,
+            lock: None,
+            note: None,
+            _open: Open::new(),
+        });
+        assert!(precious.join("clip.mp4").exists() && precious.join(LOCK).exists());
+        fs::remove_dir(&folder).unwrap();
     }
 
     #[test]
