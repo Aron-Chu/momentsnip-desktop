@@ -1,0 +1,78 @@
+name: Windows preview
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build and test Momentsnip Desktop with Tiltup
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      MS_REQUIRE_TOOLS: '1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Preserve source and notice line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install the reviewed Rust compiler and locked dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.95.0-x86_64-pc-windows-gnu --profile minimal --no-self-update
+          rustup default 1.95.0-x86_64-pc-windows-gnu
+          rustc -vV
+          cargo fetch --locked --manifest-path desktop/Cargo.toml
+          npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+      - name: Install test tools and NSIS
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./scripts/windows-test-tools.ps1
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (!(Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
+          if (!(Test-Path "$nsis\makensis.exe")) { throw 'Missing NSIS compiler' }
+          "NSIS_HOME=$nsis" >> $env:GITHUB_ENV
+      - name: Check notices and build the editor and Windows programs
+        run: ./desktop/package.ps1
+      - name: Run release tests with real media tools
+        working-directory: desktop
+        run: |
+          $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$HOME=~", "--remap-path-prefix=$PWD=desktop" -join [char]0x1f
+          cargo test --release --locked --bins -- --show-output *> "$env:RUNNER_TEMP/tests.log"
+          $status = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP/tests.log"
+          if ($status -or (Select-String -Quiet -Path "$env:RUNNER_TEMP/tests.log" -Pattern '^skipped:')) { throw 'Desktop tests failed or skipped a tool' }
+      - name: Build unsigned installer and checksum both downloads
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zips = @(Get-ChildItem desktop/dist/*/Momentsnip-Desktop-Tiltup-preview.zip -File)
+          if ($zips.Count -ne 1) { throw 'Expected one portable ZIP' }
+          python -I desktop/installer/build.py $zips[0].FullName out
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
+          Copy-Item -LiteralPath $zips[0].FullName -Destination out
+          $files = @(Get-ChildItem out/*.exe,out/*.zip -File | Sort-Object Name)
+          if ($files.Count -ne 2) { throw 'Missing release files' }
+          $files | ForEach-Object { (Get-FileHash $_).Hash.ToLowerInvariant() + '  ' + $_.Name } | Set-Content out/SHA256SUMS.txt -Encoding ascii
+          Get-Content out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-${{ github.sha }}
+          path: |
+            out/*.exe
+            out/*.zip
+            out/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
